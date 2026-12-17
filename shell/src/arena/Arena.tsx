@@ -6,6 +6,7 @@ import type { ArenaState, Config, SessionSummary, TaskInfo } from '../types';
 import { useArenaState, useFrame } from './useArena';
 import { useFocusTracking } from './focus';
 import { Panes } from './Panes';
+import { RecheckButton } from './RecheckButton';
 
 export function Arena({ config, visible = true }: { config: Config; visible?: boolean }) {
   const { state, now } = useArenaState();
@@ -65,6 +66,7 @@ export function Arena({ config, visible = true }: { config: Config; visible?: bo
         </select>
         <PhaseButtons state={state} taskId={taskId} act={act} />
         {error && <span className="error-text">{error}</span>}
+        {state.message && (state.phase === 'running' || state.phase === 'finished') && <span className="error-text">⚠ {state.message}</span>}
         <div className="spacer" />
         <EnvDots state={state} />
         <div className={`timer ${state.phase} ${state.status ?? ''}`}>
@@ -103,7 +105,10 @@ function PhaseButtons({ state, taskId, act }: { state: ArenaState; taskId: strin
     case 'inspecting':
       return <button className="primary" onClick={() => act(api.go)}>▶ Start teraz</button>;
     case 'running':
-      return <button className="danger" onClick={() => { if (confirm('Przerwać próbę? Zostanie zapisana jako DNF.')) act(api.finish); }}>■ DNF</button>;
+      return <>
+        <RecheckButton state={state} label="Sprawdź wszystko" />
+        <button className="danger" onClick={() => { if (confirm('Przerwać próbę? Zostanie zapisana jako DNF.')) act(api.finish); }}>■ DNF</button>
+      </>;
   }
 }
 
@@ -131,9 +136,12 @@ function SplitStrip({ state, task, best, elapsed }: { state: ArenaState; task?: 
         const c = checks.get(s.id);
         const pbAt = best.pb?.splits.find((x) => x.id === s.id)?.at ?? null;
         const cls = s.at !== null ? 'done' : c?.ok === false ? 'fail' : i === nextIdx && state.phase === 'running' ? 'next' : '';
+        const conditions = task?.splits.find((x) => x.id === s.id)?.conditions ?? [];
+        const title = [c?.ok === false && c.message ? `✘ ${c.message}` : '', ...conditions.map((x) => `• ${x}`)].filter(Boolean).join('\n');
         return (
-          <div key={s.id} className={`split ${cls}`} title={c?.message ?? ''}>
+          <div key={s.id} className={`split ${cls}`} title={title}>
             <span className="split-name">{s.name}</span>
+            {state.phase === 'running' && <RecheckButton state={state} ids={[s.id]} className="split-recheck" />}
             <span className="split-time">
               {s.at !== null ? fmtTime(s.at, 1) : state.phase === 'running' && i === nextIdx ? fmtTime(elapsed, 0) : ''}
               {s.at !== null && pbAt !== null && <em className={s.at <= pbAt ? 'ahead' : 'behind'}>{fmtDelta(s.at - pbAt)}</em>}

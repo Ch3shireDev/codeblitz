@@ -62,6 +62,7 @@ export class Judge {
     const results: CheckState[] = [];
     for (const split of splits.filter((s) => kinds.includes(s.kind))) {
       const cleanups: Array<() => Promise<unknown>> = [];
+      const startedAt = Date.now();
       let page: CheckContext['page'] | null = null;
       let browserCtx: Awaited<ReturnType<Browser['newContext']>> | null = null;
       try {
@@ -80,9 +81,9 @@ export class Judge {
           cleanup: (fn) => cleanups.push(fn),
         };
         await split.run(ctx);
-        results.push({ id: split.id, name: split.name, kind: split.kind, ok: true, checkedAt: Date.now() });
+        results.push({ id: split.id, name: split.name, kind: split.kind, ok: true, startedAt, checkedAt: Date.now() });
       } catch (e) {
-        results.push({ id: split.id, name: split.name, kind: split.kind, ok: false, message: cleanMessage(e), checkedAt: Date.now() });
+        results.push({ id: split.id, name: split.name, kind: split.kind, ok: false, message: cleanMessage(e), startedAt, checkedAt: Date.now() });
       } finally {
         for (const fn of cleanups.reverse()) await fn().catch(() => {});
         await browserCtx?.close().catch(() => {});

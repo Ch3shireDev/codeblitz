@@ -255,7 +255,7 @@ function AnalysisPanel({ a, onSeek }: { a: Analysis; onSeek: (ms: number) => voi
   );
 }
 
-const INTERESTING = new Set(['split', 'check', 'build', 'term', 'termEnd', 'save', 'active', 'focus', 'delete', 'start', 'end', 'diag']);
+const INTERESTING = new Set(['split', 'check', 'build', 'term', 'termEnd', 'save', 'active', 'focus', 'delete', 'start', 'end', 'diag', 'recheck']);
 
 function describe(e: BlitzEvent): string {
   switch (e.type) {
@@ -269,6 +269,7 @@ function describe(e: BlitzEvent): string {
     case 'focus': return `👁 ${paneName(e.pane)}`;
     case 'delete': return `🗑 ${e.src}/${e.path}`;
     case 'diag': return `diagnostyka ${e.src}: ${e.errors} błędów`;
+    case 'recheck': return `⟳ sprawdzenie ręczne: ${(e.ids ?? []).join(', ')}`;
     case 'start': return '▶ start';
     case 'end': return `■ koniec (${e.status})`;
     default: return e.type;

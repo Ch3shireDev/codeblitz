@@ -23,6 +23,8 @@ export interface SplitDef {
   id: string;
   name: string;
   kind: 'api' | 'ui';
+  /** What the check verifies, in order: shown next to the split in the arena. */
+  conditions?: string[];
   run: (ctx: CheckContext) => Promise<void>;
 }
 

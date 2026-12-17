@@ -49,7 +49,49 @@ Sędzia szuka elementów po atrybucie `data-testid`:
 Lista odświeża się po zapisie i usunięciu bez przeładowania strony.
 Okna `confirm()` są akceptowane automatycznie.
 
+### Przykład: czego dokładnie szuka sędzia
+
+```html
+<!-- formularz: jeden, poza listą -->
+<input data-testid="first-name" name="firstName" [(ngModel)]="form.firstName" />
+<input data-testid="last-name"  name="lastName"  [(ngModel)]="form.lastName" />
+<input data-testid="email"      name="email"     [(ngModel)]="form.email" />
+<button data-testid="save" (click)="save()">Zapisz</button>
+
+<!-- lista: data-testid="person-row" na KAŻDYM wierszu, nie na tabeli -->
+<table>
+  @for (p of people(); track p.id) {
+    <tr data-testid="person-row">
+      <td>{{ p.firstName }}</td>
+      <td>{{ p.lastName }}</td>
+      <td>{{ p.email }}</td>
+      <td>
+        <!-- przyciski WEWNĄTRZ wiersza tej osoby -->
+        <button data-testid="edit" (click)="edit(p)">Edytuj</button>
+        <button data-testid="delete" (click)="remove(p)">Usuń</button>
+      </td>
+    </tr>
+  }
+</table>
+```
+
+Dla osoby Ada Lovelace w DOM-ie musi więc być taki wiersz:
+
+```html
+<tr data-testid="person-row">… Ada … Lovelace … <button data-testid="edit"> … <button data-testid="delete"> …</tr>
+```
+
+- Sędzia wybiera wiersz po tekście: wśród elementów `person-row` szuka tego, który zawiera imię osoby,
+  i klika `edit`/`delete` **w środku tego wiersza**.
+- Zamiast `<tr>` może być `<li>`, `<div>` czy karta: liczy się atrybut, nie tag.
+- `data-testid` na `<table>` albo `<tbody>` nie zadziała: wtedy cała lista byłaby jednym „wierszem”.
+- Po `edit` pola formularza muszą zawierać dane tej osoby, a `save` ma zapisać zmianę (PUT), nie dodać nową osobę.
+
 ## Etapy (splity)
+
+Warunki każdego etapu są w arenie w zakładce **Sędzia**. Przycisk ⟳ przy etapie (albo „Sprawdź wszystko”)
+uruchamia sprawdzenie od razu, bez czekania na następny cykl sędziego.
+
 
 1. **API: lista** — `GET /api/people`
 2. **API: dodawanie** — `POST` + `GET /{id}`

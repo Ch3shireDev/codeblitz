@@ -10,6 +10,9 @@ const env = (k: string, d: string) => process.env[k] ?? d;
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = Number(env('PORT', '8080'));
 
+// A failed background task (judge, persist) must not take the whole arena down mid-attempt.
+process.on('unhandledRejection', (e) => console.error('unhandled rejection', e));
+
 const tasks = await loadTasks(env('TASKS_DIR', path.resolve(ROOT, '../tasks')));
 const arena = new Arena(
   {
@@ -74,6 +77,10 @@ app.post('/api/session/prepare', wrap(async (req) => {
 app.post('/api/session/inspect', wrap(() => arena.inspect()));
 app.post('/api/session/go', wrap(() => arena.go()));
 app.post('/api/session/finish', wrap(() => arena.finish('dnf')));
+app.post('/api/judge/check', wrap(async (req) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : undefined;
+  return { results: await arena.checkNow(ids) };
+}));
 
 app.post('/api/events', wrap((req) => {
   const body = req.body as BlitzEvent[] | BlitzEvent;

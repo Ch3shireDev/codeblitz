@@ -22,6 +22,7 @@ export interface CheckState {
   kind: 'api' | 'ui';
   ok: boolean | null;
   message?: string;
+  startedAt?: number;
   checkedAt?: number;
 }
 
@@ -49,7 +50,7 @@ export interface TaskInfo {
   difficulty?: string;
   inspectionSeconds: number;
   spec: string;
-  splits: { id: string; name: string; kind: 'api' | 'ui' }[];
+  splits: { id: string; name: string; kind: 'api' | 'ui'; conditions?: string[] }[];
 }
 
 export interface ArenaState {
@@ -72,6 +73,7 @@ export interface ArenaState {
     buildErrors: Record<Side, string[]>;
   };
   message: string | null;
+  checking: string[];
   serverNow: number;
 }
 

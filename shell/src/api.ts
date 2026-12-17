@@ -20,6 +20,8 @@ export const api = {
   inspect: () => req('POST', 'api/session/inspect', {}),
   go: () => req('POST', 'api/session/go', {}),
   finish: () => req('POST', 'api/session/finish', {}),
+  /** Run the given splits (or all of them) now instead of waiting for the judge cycle. */
+  check: (ids?: string[]) => req('POST', 'api/judge/check', { ids }),
   sessions: () => req<SessionSummary[]>('GET', 'api/sessions'),
   session: (id: string) => req<SessionRecord>('GET', `api/sessions/${encodeURIComponent(id)}`),
   deleteSession: (id: string) => req('DELETE', `api/sessions/${encodeURIComponent(id)}`),

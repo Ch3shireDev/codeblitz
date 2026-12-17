@@ -56,6 +56,10 @@ export const splits: SplitDef[] = [
     id: 'api-list',
     name: 'API: lista',
     kind: 'api',
+    conditions: [
+      'GET /api/people → 200',
+      'odpowiedź to tablica JSON',
+    ],
     run: async (ctx) => {
       await list(ctx);
     },
@@ -64,6 +68,12 @@ export const splits: SplitDef[] = [
     id: 'api-create',
     name: 'API: dodawanie',
     kind: 'api',
+    conditions: [
+      'POST /api/people {firstName, lastName, email} → 200 lub 201',
+      'odpowiedź ma id i te same firstName, lastName',
+      'GET /api/people/{id} → 200, ta sama osoba',
+      'osoba jest na liście GET /api/people',
+    ],
     run: async (ctx) => {
       const p = await create(ctx);
       const r = await ctx.http('GET', `${ctx.api}/api/people/${p.id}`);
@@ -76,6 +86,11 @@ export const splits: SplitDef[] = [
     id: 'api-update',
     name: 'API: edycja',
     kind: 'api',
+    conditions: [
+      'tworzy osobę przez POST',
+      'PUT /api/people/{id} ze zmienionym lastName → 200 lub 204',
+      'GET /api/people/{id} zwraca nowe lastName',
+    ],
     run: async (ctx) => {
       const p = await create(ctx);
       const lastName = ctx.uid('Zmiana');
@@ -89,6 +104,11 @@ export const splits: SplitDef[] = [
     id: 'api-delete',
     name: 'API: usuwanie',
     kind: 'api',
+    conditions: [
+      'tworzy osobę przez POST',
+      'DELETE /api/people/{id} → 200 lub 204',
+      'GET /api/people/{id} → 404',
+    ],
     run: async (ctx) => {
       const p = await create(ctx);
       const r = await ctx.http('DELETE', `${ctx.api}/api/people/${p.id}`);
@@ -101,6 +121,11 @@ export const splits: SplitDef[] = [
     id: 'api-validation',
     name: 'API: walidacja',
     kind: 'api',
+    conditions: [
+      'POST bez firstName → 400',
+      'POST bez lastName → 400',
+      'POST z pustymi firstName i lastName → 400',
+    ],
     run: async (ctx) => {
       for (const body of [{ lastName: 'Bez Imienia' }, { firstName: 'Bez Nazwiska' }, { firstName: '', lastName: '' }]) {
         const r = await ctx.http('POST', `${ctx.api}/api/people`, body);
@@ -113,6 +138,11 @@ export const splits: SplitDef[] = [
     id: 'ui-list',
     name: 'UI: lista',
     kind: 'ui',
+    conditions: [
+      'tworzy osobę przez API i otwiera :4200',
+      'jest [data-testid=person-row] z jej imieniem',
+      'ten sam wiersz zawiera nazwisko',
+    ],
     run: async (ctx) => {
       const p = await create(ctx);
       await openApp(ctx);
@@ -126,6 +156,13 @@ export const splits: SplitDef[] = [
     id: 'ui-create',
     name: 'UI: dodawanie',
     kind: 'ui',
+    conditions: [
+      'otwiera :4200',
+      'wpisuje dane w first-name, last-name, email',
+      'klika save',
+      'bez przeładowania pojawia się person-row z nowym imieniem',
+      'osoba jest w API z tym nazwiskiem',
+    ],
     run: async (ctx) => {
       await openApp(ctx);
       const firstName = ctx.uid('Ola');
@@ -148,6 +185,14 @@ export const splits: SplitDef[] = [
     id: 'ui-edit',
     name: 'UI: edycja',
     kind: 'ui',
+    conditions: [
+      'tworzy osobę przez API i otwiera :4200',
+      'klika edit w jej wierszu (przycisk wewnątrz person-row)',
+      'pole last-name zawiera jej nazwisko',
+      'zmienia last-name i klika save',
+      'lista pokazuje nowe nazwisko',
+      'w API zmienione nazwisko, bez nowej osoby',
+    ],
     run: async (ctx) => {
       const p = await create(ctx);
       await openApp(ctx);
@@ -170,6 +215,12 @@ export const splits: SplitDef[] = [
     id: 'ui-delete',
     name: 'UI: usuwanie',
     kind: 'ui',
+    conditions: [
+      'tworzy osobę przez API i otwiera :4200',
+      'klika delete w jej wierszu (przycisk wewnątrz person-row)',
+      'wiersz znika z listy',
+      'osoby nie ma w API',
+    ],
     run: async (ctx) => {
       const p = await create(ctx);
       await openApp(ctx);

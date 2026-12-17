@@ -22,6 +22,7 @@ export interface Analysis {
   segments: { id: string; name: string; at: number | null; seg: number | null; bestSeg: number | null }[];
   activity: { bucketMs: number; backend: number[]; frontend: number[] };
   insights: string[];
+  rechecks: number;
 }
 
 const IDLE_MS = 15_000;
@@ -43,6 +44,7 @@ export function analyze(rec: SessionRecord, events: BlitzEvent[], duration: numb
   const edits = { backend: 0, frontend: 0 };
   let undo = 0, saves = 0;
   const blocks = { n: 0, chars: 0 };
+  let rechecks = 0;
   const fileEdits = new Map<string, { side: Side; path: string; n: number }>();
   const focus: Record<string, number> = {};
   let focusSwitches = 0;
@@ -89,6 +91,7 @@ export function analyze(rec: SessionRecord, events: BlitzEvent[], duration: numb
         break;
       }
       case 'save': saves++; break;
+      case 'recheck': rechecks++; break;
       case 'focus':
         if (lastFocus) focus[lastFocus.pane] = (focus[lastFocus.pane] ?? 0) + ms - lastFocus.t;
         if (lastFocus && lastFocus.pane !== ev.pane) focusSwitches++;
@@ -140,7 +143,7 @@ export function analyze(rec: SessionRecord, events: BlitzEvent[], duration: numb
   const a: Analysis = {
     duration, typed, deleted, edits, undo, saves, blocks,
     fileEdits: [...fileEdits.values()].sort((x, y) => y.n - x.n),
-    focus, focusSwitches, idle, buildRed, terminal, failures, segments, activity, insights: [],
+    focus, focusSwitches, idle, buildRed, terminal, failures, segments, activity, insights: [], rechecks,
   };
   a.insights = insights(a, reached.length, rec);
   return a;
@@ -180,6 +183,7 @@ function insights(a: Analysis, reached: number, rec: SessionRecord): string[] {
   const failedCmds = a.terminal.filter((t) => t.exit !== undefined && t.exit !== 0);
   if (failedCmds.length) out.push(`Nieudane polecenia w terminalu: ${failedCmds.length} (${failedCmds.slice(0, 3).map((c) => '`' + c.cmd + '`').join(', ')}).`);
   if (a.undo > 20) out.push(`Cofnięcia (undo): ${a.undo}.`);
+  if (a.rechecks > 0) out.push(`Ręczne sprawdzenia (⟳): ${a.rechecks}.`);
   if (a.blocks.n > 0) out.push(`Wstawienia blokowe (snippety, wklejki): ${a.blocks.n}×, ${a.blocks.chars} znaków (${pct(a.blocks.chars, totalTyped)}% wpisanego kodu).`);
   return out;
 }

@@ -85,6 +85,14 @@ Lokalnie nie ma `dotnet` ani Angular CLI. Wszystko, co ich wymaga, uruchamiaj w 
   supervisor wypisuje go w linii `### codeblitz: starting … token=…`, a faza `ready` czeka na ten token
   i status `ok` z logów. Same odpowiadające porty nie wystarczą: stary dev server żyje jeszcze kilka sekund
   i sędzia zaliczał na nim splity (fałszywe 0.1 s).
+- Tokeny gotowości czyści się **na początku** scramble'a. Strony resetują się po kolei, więc druga strona
+  przez chwilę miała jeszcze stary token (stary serwer żyje) i arena przechodziła w `ready` w połowie resetu.
+  Test: wgraj działające rozwiązanie, scramble, start w chwili `ready` i `POST /api/judge/check`: nic nie może przejść.
+- Czas splitu i czas końcowy to **zakończenie** testu (`checkedAt`), nie początek cyklu ani testu. Cykl sędziego
+  trwa kilkanaście sekund, a test UI może przejść, bo strona przeładowała się w trakcie jego czekania. Czasy nie
+  mogą wypaść przed faktycznym zapisem kodu.
+- Zapis sesji (`persist`) nie może wywrócić conductora ani nadpisać dobrego pliku pustym: tmp + kontrola
+  rozmiaru + rename; błąd (np. ENOSPC) idzie do `state.message` i jest widoczny w pasku areny.
 - Wszystko działa jako uid 1000 (`coder` w code-server, `node` w conductorze). Wolumeny i `./data` muszą
   należeć do 1000, inaczej conductor nie zapisze sesji.
 - `node_modules` frontendu leżą w `/workspace/node_modules`, **nad** projektem (`/workspace/frontend`), żeby
@@ -127,6 +135,11 @@ Lokalnie nie ma `dotnet` ani Angular CLI. Wszystko, co ich wymaga, uruchamiaj w 
 - Iframe'y z VS Code przeładowują się kilka sekund i tracą stan: nie zmieniaj ich `src` ani `key` przy re-renderze.
 
 ## Weryfikacja zmian
+
+**Zanim zrobisz scramble/start do testów, sprawdź, czy użytkownik nie używa areny** (`GET /api/state`: faza
+`running`, świeże edycje w ostatniej sesji). Scramble kasuje workspace'y: 2026-12-17 testy nadpisały pracę
+użytkownika, który ćwiczył równolegle. Gdy arena jest w użyciu, zapytaj. Każda przebudowa obrazów zostawia też
+cache Dockera (dziesiątki GB): przy dysku > 90% zapytaj o `docker builder prune`.
 
 Same typy nie wystarczą. Po zmianach dotykających przebiegu próby przejdź ją w przeglądarce:
 Scramble → (Inspekcja) → Start → edycja w obu VS Code → rozwiązanie zalicza wszystkie splity →

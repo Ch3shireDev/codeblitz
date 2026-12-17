@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { Judge } from './judge.ts';
 import { LogTail, type BuildStatus } from './logs.ts';
 import type { TaskDef } from './tasks.ts';
@@ -40,6 +40,8 @@ export interface ArenaState {
   checks: CheckState[];
   env: EnvStatus;
   message: string | null;
+  /** Splits being checked on demand right now (spinner in the UI). */
+  checking: string[];
   serverNow: number;
 }
 
@@ -74,6 +76,7 @@ export class Arena extends EventEmitter {
   private lastSave = 0;
   private inspectionTimer: NodeJS.Timeout | null = null;
   private preparingSince = 0;
+  private persistError: string | null = null;
   /** Restart tokens from the last scramble: ready only once both dev servers restarted with them. */
   private expectedTokens: Partial<Record<Side, string>> = {};
 
@@ -99,6 +102,7 @@ export class Arena extends EventEmitter {
         buildErrors: { backend: [], frontend: [] },
       },
       message: null,
+      checking: [],
     };
     this.tails = {
       backend: this.makeTail('backend'),
@@ -130,7 +134,7 @@ export class Arena extends EventEmitter {
     for (const s of SIDES) this.tails[s].start();
     setInterval(() => void this.probeEnv(), 2000);
     setInterval(() => void this.judgeTick(), 1000);
-    setInterval(() => void this.persist(), 3000);
+    setInterval(() => void this.persist().catch((e) => console.error('persist', e)), 3000);
     void this.probeEnv();
   }
 
@@ -166,7 +170,7 @@ export class Arena extends EventEmitter {
   taskList() {
     return [...this.tasks.values()].map((t) => ({
       id: t.id, title: t.title, summary: t.summary, difficulty: t.difficulty, inspectionSeconds: t.inspectionSeconds,
-      spec: t.spec, splits: t.splits.map((s) => ({ id: s.id, name: s.name, kind: s.kind })),
+      spec: t.spec, splits: t.splits.map((s) => ({ id: s.id, name: s.name, kind: s.kind, conditions: s.conditions ?? [] })),
     }));
   }
 
@@ -188,6 +192,9 @@ export class Arena extends EventEmitter {
     if (this.state.phase === 'running' || this.state.phase === 'inspecting') await this.finish('dnf');
     if (this.state.phase === 'preparing') throw new Error('Already preparing');
     this.clearSessionState(taskId);
+    // Forget the previous scramble's tokens first: the side reset second would otherwise still match its
+    // old token (old server still running) and the arena turned "ready" halfway through the reset.
+    this.expectedTokens = {};
     this.state.phase = 'preparing';
     this.preparingSince = Date.now();
     this.setMessage('Zamykam edytory…');
@@ -307,7 +314,10 @@ export class Arena extends EventEmitter {
     const changed = env.api !== api || env.app !== app || env.ideBackend !== ideBackend || env.ideFrontend !== ideFrontend;
     Object.assign(env, { api, app, ideBackend, ideFrontend });
     // Answering ports are not enough: right after a scramble the previous solution may still be serving.
-    const restarted = SIDES.every((s) => this.tails[s].startToken === this.expectedTokens[s] && this.tails[s].status === 'ok');
+    const restarted = SIDES.every((s) => {
+      const token = this.expectedTokens[s];
+      return token !== undefined && this.tails[s].startToken === token && this.tails[s].status === 'ok';
+    });
     if (this.state.phase === 'preparing' && restarted && api && app) {
       this.state.phase = 'ready';
       this.state.message = null;
@@ -347,6 +357,31 @@ export class Arena extends EventEmitter {
     }
   }
 
+  /** "Odśwież": run the given splits (or all) now instead of waiting for the next judge cycle. */
+  async checkNow(ids?: string[]): Promise<CheckState[]> {
+    if (this.state.phase !== 'running' || !this.session) throw new Error('Sprawdzanie działa tylko w trakcie próby.');
+    const session = this.session;
+    const task = this.tasks.get(session.taskId)!;
+    const splits = ids?.length ? task.splits.filter((s) => ids.includes(s.id)) : task.splits;
+    if (!splits.length) throw new Error('Nieznany etap.');
+    this.state.checking = splits.map((s) => s.id);
+    this.broadcast();
+    try {
+      while (this.judging) await new Promise((r) => setTimeout(r, 50));
+      if (this.session !== session || this.state.phase !== 'running') return [];
+      this.judging = true;
+      const cycleStart = Date.now();
+      this.record({ t: cycleStart, src: 'shell', type: 'recheck', ids: splits.map((s) => s.id) });
+      const results = await this.judge.run(splits, ['api', 'ui']);
+      if (this.session === session && this.state.phase === 'running') this.applyResults(results, cycleStart);
+      return results;
+    } finally {
+      this.judging = false;
+      this.state.checking = [];
+      this.broadcast();
+    }
+  }
+
   private applyResults(results: CheckState[], cycleStart: number): void {
     const s = this.session!;
     for (const r of results) {
@@ -357,13 +392,21 @@ export class Arena extends EventEmitter {
       }
       this.state.checks[idx] = r;
       const split = s.splits.find((x) => x.id === r.id);
+      // A judge cycle runs checks one after another and can take many seconds, and a UI check can pass
+      // because the page live-reloaded while it waited. The only time that is never earlier than the
+      // code is when the check finished: splits use that (not the cycle start, not the check start).
+      const at = r.checkedAt ?? cycleStart;
       if (split && r.ok && split.at === null) {
-        split.at = cycleStart - s.startedAt;
-        this.record({ t: cycleStart, src: 'judge', type: 'split', id: split.id, name: split.name, at: split.at });
+        split.at = at - s.startedAt;
+        this.record({ t: at, src: 'judge', type: 'split', id: split.id, name: split.name, at: split.at });
       }
     }
     this.broadcast();
-    if (this.state.checks.every((c) => c.ok === true)) void this.finish('solved', cycleStart);
+    if (this.state.checks.every((c) => c.ok === true)) {
+      // Solved when the last check needed for the full set finished.
+      const end = Math.max(...this.state.checks.map((c) => c.checkedAt ?? cycleStart));
+      void this.finish('solved', end);
+    }
   }
 
   // ---------- persistence ----------
@@ -372,13 +415,39 @@ export class Arena extends EventEmitter {
     return path.join(this.cfg.dataDir, 'sessions');
   }
 
+  /**
+   * Writes the session atomically (tmp + rename) and never lets a failed write replace a good file.
+   * Errors (e.g. ENOSPC: a full disk on 2026-12-17 left a 0-byte session) are reported in the arena
+   * instead of crashing the conductor, and the write is retried on the next tick.
+   */
   private async persist(): Promise<void> {
     if (!this.dirty || !this.session) return;
     this.dirty = false;
-    await mkdir(this.sessionsDir(), { recursive: true });
     const file = path.join(this.sessionsDir(), `${this.session.id}.json`);
-    await writeFile(file + '.tmp', JSON.stringify(this.session));
-    await import('node:fs/promises').then((fs) => fs.rename(file + '.tmp', file));
+    const tmp = file + '.tmp';
+    try {
+      await mkdir(this.sessionsDir(), { recursive: true });
+      const json = JSON.stringify(this.session);
+      await writeFile(tmp, json);
+      if ((await stat(tmp)).size !== Buffer.byteLength(json)) throw new Error('niepełny zapis');
+      await rename(tmp, file);
+      if (this.persistError) {
+        this.persistError = null;
+        this.setMessage(null);
+      }
+    } catch (e) {
+      this.dirty = true;
+      await rm(tmp, { force: true }).catch(() => {});
+      const err = e as NodeJS.ErrnoException;
+      const msg = err.code === 'ENOSPC'
+        ? 'Brak miejsca na dysku: próba NIE zapisuje się. Zwolnij miejsce, zapis wznowi się sam.'
+        : `Nie udało się zapisać próby: ${err.message}`;
+      if (this.persistError !== msg) {
+        this.persistError = msg;
+        console.error('persist failed', err);
+        this.setMessage(msg);
+      }
+    }
   }
 
   async listSessions(): Promise<SessionSummary[]> {

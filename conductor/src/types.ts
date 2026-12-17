@@ -22,6 +22,8 @@ export interface CheckState {
   kind: 'api' | 'ui';
   ok: boolean | null;
   message?: string;
+  /** When this check began: the moment its verdict applies to (used for split times). */
+  startedAt?: number;
   checkedAt?: number;
 }
 

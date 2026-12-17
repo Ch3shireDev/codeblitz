@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { marked } from 'marked';
 import { Snippets } from './Snippets';
+import { RecheckButton } from './RecheckButton';
+import { fmtTime } from '../format';
 import type { ArenaState, TaskInfo } from '../types';
 
 const KEY = 'codeblitz.panes';
@@ -123,36 +125,55 @@ function RightColumn({ url, state, task }: { url: string; state: ArenaState; tas
           <button className={tab === 'snippets' ? 'active' : ''} onClick={() => setTab('snippets')}>Snippety</button>
         </div>
         {tab === 'spec' && <div className="spec" dangerouslySetInnerHTML={{ __html: specHtml }} />}
-        {tab === 'judge' && <JudgePanel state={state} />}
+        {tab === 'judge' && <JudgePanel state={state} task={task} />}
         {tab === 'snippets' && <Snippets />}
       </div>
     </section>
   );
 }
 
-function JudgePanel({ state }: { state: ArenaState }) {
-  const checks = state.checks.length ? state.checks : [];
-  if (!checks.length) return <p className="muted pad">Testy ruszą razem z zegarem.</p>;
+function JudgePanel({ state, task }: { state: ArenaState; task?: TaskInfo }) {
+  const checks = new Map(state.checks.map((c) => [c.id, c]));
+  const at = new Map(state.splits.map((x) => [x.id, x.at]));
   return (
-    <ul className="checks">
-      {checks.map((c) => (
-        <li key={c.id} className={c.ok === true ? 'ok' : c.ok === false ? 'fail' : ''}>
-          <span className="mark">{c.ok === true ? '✔' : c.ok === false ? '✘' : '·'}</span>
-          <div>
-            <div>{c.name}</div>
-            {c.ok === false && c.message && <div className="msg">{c.message}</div>}
-          </div>
-        </li>
-      ))}
-      {(['backend', 'frontend'] as const).map((side) => state.env.build[side] === 'error' && (
-        <li key={side} className="fail">
-          <span className="mark">⚠</span>
-          <div>
-            <div>Build {side}</div>
-            <pre className="msg">{state.env.buildErrors[side].slice(0, 5).join('\n')}</pre>
-          </div>
-        </li>
-      ))}
-    </ul>
+    <div className="judge">
+      <div className="judge-head">
+        <span className="muted small">
+          {state.phase === 'running' ? 'Sędzia sprawdza API co ~2 s, UI co ~7 s. ⟳ wymusza sprawdzenie od razu.' : 'Testy ruszą razem z zegarem.'}
+        </span>
+        {state.phase === 'running' && <RecheckButton state={state} label="Wszystko" />}
+      </div>
+      <ul className="checks">
+        {(task?.splits ?? []).map((s) => {
+          const c = checks.get(s.id);
+          const done = at.get(s.id);
+          return (
+            <li key={s.id} className={c?.ok === true ? 'ok' : c?.ok === false ? 'fail' : ''}>
+              <span className="mark">{c?.ok === true ? '✔' : c?.ok === false ? '✘' : '·'}</span>
+              <div className="check-body">
+                <div className="check-title">
+                  <span>{s.name}</span>
+                  {done !== undefined && done !== null && <span className="num muted small">{fmtTime(done, 1)}</span>}
+                  {state.phase === 'running' && <RecheckButton state={state} ids={[s.id]} />}
+                </div>
+                {c?.ok === false && c.message && <div className="msg">{c.message}</div>}
+                {!!s.conditions?.length && (
+                  <ol className="conditions">{s.conditions.map((x, i) => <li key={i}>{x}</li>)}</ol>
+                )}
+              </div>
+            </li>
+          );
+        })}
+        {(['backend', 'frontend'] as const).map((side) => state.env.build[side] === 'error' && (
+          <li key={side} className="fail">
+            <span className="mark">⚠</span>
+            <div className="check-body">
+              <div>Build {side}</div>
+              <pre className="msg">{state.env.buildErrors[side].slice(0, 5).join('\n')}</pre>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
