@@ -7,7 +7,7 @@ import { useArenaState, useFrame } from './useArena';
 import { useFocusTracking } from './focus';
 import { Panes } from './Panes';
 
-export function Arena({ config }: { config: Config }) {
+export function Arena({ config, visible = true }: { config: Config; visible?: boolean }) {
   const { state, now } = useArenaState();
   const [tasks, setTasks] = useState<TaskInfo[]>([]);
   const [taskId, setTaskId] = useState<string>('');
@@ -28,7 +28,7 @@ export function Arena({ config }: { config: Config }) {
   }, [state?.phase]);
 
   const running = state?.phase === 'running';
-  useFrame(running || state?.phase === 'inspecting');
+  useFrame(visible && (running || state?.phase === 'inspecting'));
   useFocusTracking(running);
 
   const task = tasks.find((t) => t.id === taskId);

@@ -30,13 +30,13 @@ export function App() {
   const viewer = config.mode === 'viewer';
   const replayMatch = route.match(/^\/replay(?:\/(.+))?$/);
 
-  let page;
+  let page = null;
   if (replayMatch) page = <ReplayPage id={replayMatch[1] ? decodeURIComponent(replayMatch[1]) : null} viewer={viewer} />;
   else if (route.startsWith('/history') && !viewer) page = <History />;
   else if (viewer) page = <ReplayPage id={null} viewer />;
-  else page = <Arena config={config} />;
 
   const tab = replayMatch || viewer ? 'replay' : route.startsWith('/history') ? 'history' : 'arena';
+  const arenaVisible = !viewer && tab === 'arena';
 
   return (
     <div className="app">
@@ -46,7 +46,14 @@ export function App() {
         {!viewer && <a className={tab === 'history' ? 'active' : ''} href="#/history">Historia</a>}
         <a className={tab === 'replay' ? 'active' : ''} href="#/replay">Replay</a>
       </nav>
-      <main className="page"><Suspense fallback={<div className="boot">…</div>}>{page}</Suspense></main>
+      {/* The arena stays mounted while other tabs are open: its VS Code iframes keep their state and
+          do not reload (reloading flashed them white and lost open editors). */}
+      {!viewer && (
+        <main className="page" hidden={!arenaVisible}>
+          <Arena config={config} visible={arenaVisible} />
+        </main>
+      )}
+      {!arenaVisible && <main className="page"><Suspense fallback={<div className="boot">…</div>}>{page}</Suspense></main>}
     </div>
   );
 }

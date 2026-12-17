@@ -93,6 +93,11 @@ select { padding: 4px 8px; }
 .pane > header, .preview > header { height: 26px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--line); text-transform: uppercase; letter-spacing: 0.06em; }
 .pane-body { flex: 1; min-height: 0; position: relative; }
 .pane-body iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #1e1e1e; }
+/* code-server's page declares no color scheme. If the frame's scheme differs from the page's (ours is dark),
+   Chrome paints an opaque white canvas until VS Code draws its theme. Matching schemes keep the canvas
+   transparent, so the dark frame background shows while VS Code loads. */
+.pane-body iframe[data-pane="backend"], .pane-body iframe[data-pane="frontend"] { color-scheme: light; }
+.page[hidden] { display: none; }
 .badge { font-size: 10px; padding: 0 6px; border-radius: 99px; text-transform: none; letter-spacing: 0; }
 .badge.ok { color: var(--ok); border: 1px solid #1f5a41; }
 .badge.error { color: var(--fail); border: 1px solid #6b2020; }

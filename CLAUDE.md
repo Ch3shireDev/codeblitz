@@ -120,6 +120,10 @@ Lokalnie nie ma `dotnet` ani Angular CLI. Wszystko, co ich wymaga, uruchamiaj w 
 - Kolorystyka przez zmienne CSS w [styles.css](shell/src/styles.css); bez bibliotek komponentów.
 - Podgląd ma być **zawsze ciemny**: szablon ma `color-scheme: dark` (meta w `index.html` i `styles.css`), iframe
   tło `#121212`, a gdy `ng serve` nie odpowiada, shell pokazuje ciemny ekran zastępczy zamiast iframe'a.
+- Ramki VS Code mają `color-scheme: light`, bo strona code-servera nie deklaruje schematu. Gdy schemat
+  ramki i strony się różni, Chrome maluje nieprzezroczyste **białe** tło do czasu narysowania motywu.
+  Przy zgodnych schematach tło strony jest przezroczyste i widać ciemne tło ramki.
+- Arena zostaje zamontowana (ukryta) na innych zakładkach (`App.tsx`), żeby VS Code się nie przeładowywał.
 - Iframe'y z VS Code przeładowują się kilka sekund i tracą stan: nie zmieniaj ich `src` ani `key` przy re-renderze.
 
 ## Weryfikacja zmian
