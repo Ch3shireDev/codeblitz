@@ -1,0 +1,6 @@
+/* You can add global styles to this file, and also import other style files */
+
+/* Dark native colors (background, text, form controls, scrollbars) regardless of the system setting. */
+:root {
+  color-scheme: dark;
+}

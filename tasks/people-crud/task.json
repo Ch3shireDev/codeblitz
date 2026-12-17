@@ -1,0 +1,8 @@
+{
+  "id": "people-crud",
+  "title": "Lista osób — CRUD",
+  "summary": "ASP.NET Web API + Angular: lista osób z dodawaniem, edycją i usuwaniem.",
+  "difficulty": "łatwe",
+  "inspectionSeconds": 15,
+  "templates": { "backend": "backend", "frontend": "frontend" }
+}

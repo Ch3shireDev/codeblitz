@@ -1,0 +1,58 @@
+# CodeBlitz — local arena.  `docker compose up --build`, then open http://localhost:8080
+name: codeblitz
+
+x-workspace: &workspace
+  restart: unless-stopped
+  init: true   # reap dev-server processes left behind by restarts (PID 1 is code-server otherwise)
+  environment:
+    CODEBLITZ_CONDUCTOR: http://conductor:8080
+  depends_on:
+    - conductor
+
+services:
+  conductor:
+    build: { context: ., dockerfile: conductor/Dockerfile }
+    image: codeblitz-conductor
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      JUDGE_API_URL: http://backend:5000
+      JUDGE_APP_URL: http://frontend:4200
+      IDE_BACKEND_URL: http://backend:8080
+      IDE_FRONTEND_URL: http://frontend:8080
+    volumes:
+      - ws-backend:/ws/backend
+      - ws-frontend:/ws/frontend
+      - runtime:/runtime
+      - ./data:/data
+      - ./snippets:/snippets:ro     # shown as a cheat sheet in the arena
+
+  backend:
+    <<: *workspace
+    build: { context: ., dockerfile: workspaces/backend.Dockerfile }
+    image: codeblitz-backend
+    ports:
+      - "8081:8080"   # VS Code (backend)
+      - "5000:5000"   # ASP.NET API
+    volumes:
+      - ws-backend:/workspace/backend
+      - runtime:/runtime
+      - ./snippets:/home/coder/.local/share/code-server/User/snippets   # your snippets, survive scramble
+
+  frontend:
+    <<: *workspace
+    build: { context: ., dockerfile: workspaces/frontend.Dockerfile }
+    image: codeblitz-frontend
+    ports:
+      - "8082:8080"   # VS Code (frontend)
+      - "4200:4200"   # Angular dev server
+    volumes:
+      - ws-frontend:/workspace/frontend
+      - runtime:/runtime
+      - ./snippets:/home/coder/.local/share/code-server/User/snippets
+
+volumes:
+  ws-backend:
+  ws-frontend:
+  runtime:

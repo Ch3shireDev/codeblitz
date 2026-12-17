@@ -1,0 +1,147 @@
+{
+  "CodeBlitz: komponent CRUD": {
+    "scope": "typescript",
+    "prefix": "cbcomp",
+    "description": "Cały app.ts: lista z API, formularz, edycja, usuwanie (sygnały + HttpClient)",
+    "body": [
+      "import { Component, inject, signal } from '@angular/core';",
+      "import { HttpClient } from '@angular/common/http';",
+      "import { FormsModule } from '@angular/forms';",
+      "import { RouterOutlet } from '@angular/router';",
+      "",
+      "export interface ${1:Person} {",
+      "  id: number;",
+      "  ${2:firstName: string;",
+      "  lastName: string;",
+      "  email?: string;}",
+      "}",
+      "",
+      "@Component({",
+      "  selector: 'app-root',",
+      "  imports: [FormsModule, RouterOutlet],",
+      "  templateUrl: './app.html',",
+      "  styleUrl: './app.css',",
+      "})",
+      "export class App {",
+      "  private http = inject(HttpClient);",
+      "  private url = '/api/${3:people}';",
+      "  items = signal<${1:Person}[]>([]);",
+      "  form: Partial<${1:Person}> = {};",
+      "  editId: number | null = null;",
+      "",
+      "  constructor() {",
+      "    this.load();",
+      "  }",
+      "",
+      "  load() {",
+      "    this.http.get<${1:Person}[]>(this.url).subscribe((items) => this.items.set(items));",
+      "  }",
+      "",
+      "  save() {",
+      "    const request = this.editId === null",
+      "      ? this.http.post(this.url, this.form)",
+      "      : this.http.put(`\\${this.url}/\\${this.editId}`, { ...this.form, id: this.editId });",
+      "    request.subscribe(() => this.reset());",
+      "  }",
+      "",
+      "  edit(item: ${1:Person}) {",
+      "    this.editId = item.id;",
+      "    this.form = { ...item };",
+      "  }",
+      "",
+      "  remove(item: ${1:Person}) {",
+      "    this.http.delete(`\\${this.url}/\\${item.id}`).subscribe(() => this.load());",
+      "  }",
+      "",
+      "  reset() {",
+      "    this.form = {};",
+      "    this.editId = null;",
+      "    this.load();",
+      "  }$0",
+      "}"
+    ]
+  },
+  "CodeBlitz: serwis HTTP": {
+    "scope": "typescript",
+    "prefix": "cbservice",
+    "description": "Serwis z metodami CRUD dla /api/...",
+    "body": [
+      "import { Injectable, inject } from '@angular/core';",
+      "import { HttpClient } from '@angular/common/http';",
+      "",
+      "@Injectable({ providedIn: 'root' })",
+      "export class ${1:Person}Service {",
+      "  private http = inject(HttpClient);",
+      "  private url = '/api/${2:people}';",
+      "",
+      "  list() { return this.http.get<${1:Person}[]>(this.url); }",
+      "  get(id: number) { return this.http.get<${1:Person}>(`\\${this.url}/\\${id}`); }",
+      "  create(item: Partial<${1:Person}>) { return this.http.post<${1:Person}>(this.url, item); }",
+      "  update(id: number, item: Partial<${1:Person}>) { return this.http.put<${1:Person}>(`\\${this.url}/\\${id}`, item); }",
+      "  remove(id: number) { return this.http.delete(`\\${this.url}/\\${id}`); }",
+      "}$0"
+    ]
+  },
+  "CodeBlitz: inject HttpClient": {
+    "scope": "typescript",
+    "prefix": "cbhttp",
+    "description": "Pole z HttpClient (pamiętaj o provideHttpClient)",
+    "body": [
+      "private http = inject(HttpClient);$0"
+    ]
+  },
+  "CodeBlitz: provideHttpClient": {
+    "scope": "typescript",
+    "prefix": "cbprovide",
+    "description": "Wpis do providers w app.config.ts",
+    "body": [
+      "provideHttpClient(),$0"
+    ]
+  },
+  "CodeBlitz: tabela": {
+    "scope": "html",
+    "prefix": "cbtable",
+    "description": "Tabela z @for, wierszami i przyciskami edit/delete (data-testid)",
+    "body": [
+      "<table>",
+      "  <tbody>",
+      "    @for (item of ${1:items}(); track item.id) {",
+      "      <tr data-testid=\"${2:person-row}\">",
+      "        <td>{{ item.${3:firstName} }}</td>",
+      "        <td>{{ item.${4:lastName} }}</td>",
+      "        <td>{{ item.${5:email} }}</td>",
+      "        <td>",
+      "          <button data-testid=\"edit\" (click)=\"edit(item)\">Edytuj</button>",
+      "          <button data-testid=\"delete\" (click)=\"remove(item)\">Usuń</button>",
+      "        </td>",
+      "      </tr>",
+      "    }",
+      "  </tbody>",
+      "</table>$0"
+    ]
+  },
+  "CodeBlitz: formularz": {
+    "scope": "html",
+    "prefix": "cbform",
+    "description": "Formularz ngModel: imię, nazwisko, e-mail, zapis (data-testid)",
+    "body": [
+      "<form (ngSubmit)=\"save()\">",
+      "  <input data-testid=\"first-name\" name=\"firstName\" [(ngModel)]=\"form.firstName\" placeholder=\"Imię\" />",
+      "  <input data-testid=\"last-name\" name=\"lastName\" [(ngModel)]=\"form.lastName\" placeholder=\"Nazwisko\" />",
+      "  <input data-testid=\"email\" name=\"email\" [(ngModel)]=\"form.email\" placeholder=\"E-mail\" />",
+      "  <button data-testid=\"save\" type=\"submit\">{{ editId === null ? 'Dodaj' : 'Zapisz' }}</button>",
+      "  @if (editId !== null) {",
+      "    <button type=\"button\" (click)=\"reset()\">Anuluj</button>",
+      "  }",
+      "</form>$0"
+    ]
+  },
+  "CodeBlitz: pole formularza": {
+    "scope": "html",
+    "prefix": "cbfield",
+    "description": "Pole input z ngModel i data-testid",
+    "body": [
+      "<input data-testid=\"${1:field}\" name=\"${2:field}\" [(ngModel)]=\"form.${2:field}\" placeholder=\"${3:Pole}\" />$0"
+    ]
+  }
+}

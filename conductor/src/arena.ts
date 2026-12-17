@@ -1,0 +1,414 @@
+import { EventEmitter } from 'node:events';
+import path from 'node:path';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { Judge } from './judge.ts';
+import { LogTail, type BuildStatus } from './logs.ts';
+import type { TaskDef } from './tasks.ts';
+import { resetWorkspace, restartDevServer, snapshotWorkspace, type WorkspacePaths } from './workspace.ts';
+import type { BlitzEvent, CheckState, Phase, SessionRecord, SessionSummary, Side } from './types.ts';
+
+const SIDES: Side[] = ['backend', 'frontend'];
+const MAX_LOG_LINES = 20000; // dotnet watch rebuilds on every autosave: an hour-long session logs a lot
+
+export interface ArenaConfig {
+  paths: WorkspacePaths;
+  dataDir: string;
+  api: string;
+  app: string;
+  ide: Record<Side, string>;
+}
+
+export interface EnvStatus {
+  api: boolean;
+  app: boolean;
+  ideBackend: boolean;
+  ideFrontend: boolean;
+  build: Record<Side, BuildStatus>;
+  buildErrors: Record<Side, string[]>;
+}
+
+export interface ArenaState {
+  phase: Phase;
+  taskId: string | null;
+  sessionId: string | null;
+  startedAt: number | null;
+  inspectionEndsAt: number | null;
+  endedAt: number | null;
+  totalMs: number | null;
+  status: SessionRecord['status'] | null;
+  splits: SessionRecord['splits'];
+  checks: CheckState[];
+  env: EnvStatus;
+  message: string | null;
+  serverNow: number;
+}
+
+async function probe(url: string, needOk = false): Promise<boolean> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 1500);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal, redirect: 'manual' });
+    await res.arrayBuffer().catch(() => {});
+    return needOk ? res.status < 400 : true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The arena owns the single active session: lifecycle, judging and recording. */
+export class Arena extends EventEmitter {
+  private readonly cfg: ArenaConfig;
+  private readonly tasks: Map<string, TaskDef>;
+  private readonly judge: Judge;
+  private readonly tails: Record<Side, LogTail>;
+  private state: Omit<ArenaState, 'serverNow'>;
+  private session: SessionRecord | null = null;
+  private dirty = false;
+  private logLines = 0;
+  private extCommands: Record<string, string[]> = {};
+  private judging = false;
+  private lastUiRun = 0;
+  private lastApiRun = 0;
+  private lastSave = 0;
+  private inspectionTimer: NodeJS.Timeout | null = null;
+  private preparingSince = 0;
+  /** Restart tokens from the last scramble: ready only once both dev servers restarted with them. */
+  private expectedTokens: Partial<Record<Side, string>> = {};
+
+  constructor(cfg: ArenaConfig, tasks: TaskDef[]) {
+    super();
+    this.cfg = cfg;
+    this.tasks = new Map(tasks.map((t) => [t.id, t]));
+    this.judge = new Judge({ api: cfg.api, app: cfg.app });
+    this.state = {
+      phase: 'idle',
+      taskId: tasks[0]?.id ?? null,
+      sessionId: null,
+      startedAt: null,
+      inspectionEndsAt: null,
+      endedAt: null,
+      totalMs: null,
+      status: null,
+      splits: [],
+      checks: [],
+      env: {
+        api: false, app: false, ideBackend: false, ideFrontend: false,
+        build: { backend: 'unknown', frontend: 'unknown' },
+        buildErrors: { backend: [], frontend: [] },
+      },
+      message: null,
+    };
+    this.tails = {
+      backend: this.makeTail('backend'),
+      frontend: this.makeTail('frontend'),
+    };
+  }
+
+  private makeTail(side: Side): LogTail {
+    return new LogTail(
+      side,
+      path.join(this.cfg.paths.runtime, 'logs', `${side}.log`),
+      (line) => {
+        if (this.state.phase !== 'running' || this.logLines >= MAX_LOG_LINES) return;
+        this.logLines++;
+        this.record({ t: Date.now(), src: side, type: 'log', line: line.slice(0, 500) });
+      },
+      (status, errors) => {
+        this.state.env.build[side] = status;
+        this.state.env.buildErrors[side] = [...errors];
+        if (this.state.phase === 'running') this.record({ t: Date.now(), src: side, type: 'build', status, errors: errors.slice(0, 10) });
+        this.broadcast();
+      },
+    );
+  }
+
+  start(): void {
+    void this.seedEmptyWorkspaces();
+    void this.closeOrphanedSessions();
+    for (const s of SIDES) this.tails[s].start();
+    setInterval(() => void this.probeEnv(), 2000);
+    setInterval(() => void this.judgeTick(), 1000);
+    setInterval(() => void this.persist(), 3000);
+    void this.probeEnv();
+  }
+
+  /** A session still marked "running" on startup was cut short by a restart: mark it DNF. */
+  private async closeOrphanedSessions(): Promise<void> {
+    for (const summary of await this.listSessions()) {
+      if (summary.status !== 'running') continue;
+      const rec = await this.readSession(summary.id);
+      if (!rec) continue;
+      rec.status = 'dnf';
+      rec.endedAt = rec.events.length ? rec.events[rec.events.length - 1].t : rec.startedAt;
+      rec.events.push({ t: rec.endedAt, src: 'conductor', type: 'end', status: 'dnf', reason: 'conductor restarted' });
+      await writeFile(path.join(this.sessionsDir(), `${rec.id}.json`), JSON.stringify(rec));
+    }
+  }
+
+  /** First run: give the IDEs something to open before the first scramble. */
+  private async seedEmptyWorkspaces(): Promise<void> {
+    const task = this.tasks.get(this.state.taskId ?? '');
+    if (!task) return;
+    for (const side of SIDES) {
+      const files = await snapshotWorkspace(this.cfg.paths, side).catch(() => new Map());
+      if (files.size > 0) continue;
+      await resetWorkspace(this.cfg.paths, side, task.templates[side]);
+      await restartDevServer(this.cfg.paths, side);
+    }
+  }
+
+  getState(): ArenaState {
+    return { ...this.state, serverNow: Date.now() };
+  }
+
+  taskList() {
+    return [...this.tasks.values()].map((t) => ({
+      id: t.id, title: t.title, summary: t.summary, difficulty: t.difficulty, inspectionSeconds: t.inspectionSeconds,
+      spec: t.spec, splits: t.splits.map((s) => ({ id: s.id, name: s.name, kind: s.kind })),
+    }));
+  }
+
+  private broadcast(): void {
+    this.emit('state', this.getState());
+  }
+
+  private setMessage(msg: string | null): void {
+    this.state.message = msg;
+    this.broadcast();
+  }
+
+  // ---------- lifecycle ----------
+
+  /** "Scramble": reset both workspaces to the task template and restart dev servers. */
+  async prepare(taskId: string): Promise<void> {
+    const task = this.tasks.get(taskId);
+    if (!task) throw new Error(`Unknown task ${taskId}`);
+    if (this.state.phase === 'running' || this.state.phase === 'inspecting') await this.finish('dnf');
+    if (this.state.phase === 'preparing') throw new Error('Already preparing');
+    this.clearSessionState(taskId);
+    this.state.phase = 'preparing';
+    this.preparingSince = Date.now();
+    this.setMessage('Zamykam edytory…');
+    for (const s of SIDES) this.queueExtCommand(s, 'closeAll');
+    await new Promise((r) => setTimeout(r, 1800));
+    this.setMessage('Przywracam szablony…');
+    for (const s of SIDES) {
+      await resetWorkspace(this.cfg.paths, s, task.templates[s]);
+      this.expectedTokens[s] = await restartDevServer(this.cfg.paths, s);
+    }
+    for (const s of SIDES) this.state.env.build[s] = 'unknown';
+    this.setMessage('Czekam aż wystartują dotnet watch i ng serve…');
+    // probeEnv() moves the phase to "ready" once both apps answer.
+  }
+
+  private clearSessionState(taskId: string): void {
+    if (this.inspectionTimer) clearTimeout(this.inspectionTimer);
+    this.session = null;
+    Object.assign(this.state, {
+      taskId, sessionId: null, startedAt: null, inspectionEndsAt: null, endedAt: null, totalMs: null, status: null,
+      splits: [], checks: [], message: null,
+    });
+  }
+
+  /** Begin inspection (read-only look at the task), then the solve starts automatically. */
+  inspect(): void {
+    if (this.state.phase !== 'ready') throw new Error('Najpierw przygotuj środowisko (scramble).');
+    const task = this.tasks.get(this.state.taskId!)!;
+    this.state.phase = 'inspecting';
+    this.state.inspectionEndsAt = Date.now() + task.inspectionSeconds * 1000;
+    this.inspectionTimer = setTimeout(() => void this.go(), task.inspectionSeconds * 1000);
+    this.broadcast();
+  }
+
+  async go(): Promise<void> {
+    if (this.state.phase !== 'inspecting' && this.state.phase !== 'ready') throw new Error('Nie można wystartować w tej fazie.');
+    if (this.inspectionTimer) clearTimeout(this.inspectionTimer);
+    const task = this.tasks.get(this.state.taskId!)!;
+    const t0 = Date.now();
+    const id = new Date(t0).toISOString().replace(/[:.]/g, '-');
+    this.session = {
+      version: 1, id, taskId: task.id, taskTitle: task.title, startedAt: t0, endedAt: null, status: 'running', totalMs: null,
+      splits: task.splits.map((s) => ({ id: s.id, name: s.name, kind: s.kind, at: null })),
+      events: [],
+    };
+    this.logLines = 0;
+    for (const side of SIDES) {
+      const files = await snapshotWorkspace(this.cfg.paths, side);
+      for (const [p, content] of files) this.session.events.push({ t: t0, src: side, type: 'snapshot', path: p, content, initial: true });
+    }
+    this.session.events.push({ t: t0, src: 'conductor', type: 'start', taskId: task.id });
+    Object.assign(this.state, {
+      phase: 'running', sessionId: id, startedAt: t0, inspectionEndsAt: null, status: 'running',
+      splits: this.session.splits, checks: task.splits.map((s) => ({ id: s.id, name: s.name, kind: s.kind, ok: null })), message: null,
+    });
+    this.lastUiRun = 0;
+    this.dirty = true;
+    this.broadcast();
+  }
+
+  async finish(status: 'solved' | 'dnf', at = Date.now()): Promise<void> {
+    if (this.inspectionTimer) clearTimeout(this.inspectionTimer);
+    if (this.state.phase === 'inspecting' || this.state.phase === 'ready') {
+      this.state.phase = 'idle';
+      this.broadcast();
+      return;
+    }
+    if (this.state.phase !== 'running' || !this.session) return;
+    const s = this.session;
+    s.endedAt = at;
+    s.status = status;
+    s.totalMs = status === 'solved' ? at - s.startedAt : null;
+    s.events.push({ t: at, src: 'conductor', type: 'end', status });
+    Object.assign(this.state, { phase: 'finished', endedAt: at, totalMs: s.totalMs, status });
+    this.dirty = true;
+    await this.persist();
+    this.broadcast();
+  }
+
+  // ---------- events ----------
+
+  record(ev: BlitzEvent): void {
+    if (!this.session || this.state.phase !== 'running') return;
+    if (ev.t < this.session.startedAt) return;
+    this.session.events.push(ev);
+    this.dirty = true;
+  }
+
+  ingest(events: BlitzEvent[]): void {
+    for (const ev of events) {
+      if (typeof ev?.t !== 'number' || typeof ev?.type !== 'string') continue;
+      this.record(ev);
+      if (ev.type === 'save' || ev.type === 'snapshot') this.lastSave = Date.now();
+    }
+  }
+
+  queueExtCommand(src: string, cmd: string): void {
+    (this.extCommands[src] ??= []).push(cmd);
+  }
+
+  takeExtCommands(src: string): string[] {
+    const cmds = this.extCommands[src] ?? [];
+    this.extCommands[src] = [];
+    return cmds;
+  }
+
+  // ---------- environment + judging ----------
+
+  private async probeEnv(): Promise<void> {
+    const [api, app, ideBackend, ideFrontend] = await Promise.all([
+      probe(this.cfg.api),
+      probe(this.cfg.app, true),
+      probe(this.cfg.ide.backend + '/healthz', true),
+      probe(this.cfg.ide.frontend + '/healthz', true),
+    ]);
+    const env = this.state.env;
+    const changed = env.api !== api || env.app !== app || env.ideBackend !== ideBackend || env.ideFrontend !== ideFrontend;
+    Object.assign(env, { api, app, ideBackend, ideFrontend });
+    // Answering ports are not enough: right after a scramble the previous solution may still be serving.
+    const restarted = SIDES.every((s) => this.tails[s].startToken === this.expectedTokens[s] && this.tails[s].status === 'ok');
+    if (this.state.phase === 'preparing' && restarted && api && app) {
+      this.state.phase = 'ready';
+      this.state.message = null;
+      this.broadcast();
+    } else if (this.state.phase === 'preparing' && Date.now() - this.preparingSince > 180_000) {
+      this.state.phase = 'ready';
+      this.state.message = 'Serwery nie odpowiadają — sprawdź logi w terminalach VS Code.';
+      this.broadcast();
+    } else if (changed) {
+      this.broadcast();
+    }
+  }
+
+  private async judgeTick(): Promise<void> {
+    if (this.judging || this.state.phase !== 'running' || !this.session) return;
+    const task = this.tasks.get(this.session.taskId);
+    if (!task) return;
+    const now = Date.now();
+    const recentSave = now - this.lastSave < 4000;
+    // API checks are cheap: every 2s (sooner right after a save). UI checks drive a real browser: every ~7s.
+    const apiDue = now - this.lastApiRun > (recentSave ? 800 : 2000);
+    const uiDue = this.state.env.app && (now - this.lastUiRun > 7000 || (recentSave && now - this.lastUiRun > 2500));
+    if (!apiDue && !uiDue) return;
+    const kinds: Array<'api' | 'ui'> = uiDue ? ['api', 'ui'] : ['api'];
+    this.lastApiRun = now;
+    this.judging = true;
+    const cycleStart = now;
+    try {
+      const results = await this.judge.run(task.splits, kinds);
+      if (uiDue) this.lastUiRun = Date.now();
+      if (this.state.phase !== 'running' || this.session?.taskId !== task.id) return;
+      this.applyResults(results, cycleStart);
+    } catch (e) {
+      console.error('judge failed', e);
+    } finally {
+      this.judging = false;
+    }
+  }
+
+  private applyResults(results: CheckState[], cycleStart: number): void {
+    const s = this.session!;
+    for (const r of results) {
+      const idx = this.state.checks.findIndex((c) => c.id === r.id);
+      const prev = this.state.checks[idx];
+      if (!prev || prev.ok !== r.ok || prev.message !== r.message) {
+        this.record({ t: r.checkedAt ?? Date.now(), src: 'judge', type: 'check', id: r.id, ok: r.ok, message: r.message });
+      }
+      this.state.checks[idx] = r;
+      const split = s.splits.find((x) => x.id === r.id);
+      if (split && r.ok && split.at === null) {
+        split.at = cycleStart - s.startedAt;
+        this.record({ t: cycleStart, src: 'judge', type: 'split', id: split.id, name: split.name, at: split.at });
+      }
+    }
+    this.broadcast();
+    if (this.state.checks.every((c) => c.ok === true)) void this.finish('solved', cycleStart);
+  }
+
+  // ---------- persistence ----------
+
+  private sessionsDir(): string {
+    return path.join(this.cfg.dataDir, 'sessions');
+  }
+
+  private async persist(): Promise<void> {
+    if (!this.dirty || !this.session) return;
+    this.dirty = false;
+    await mkdir(this.sessionsDir(), { recursive: true });
+    const file = path.join(this.sessionsDir(), `${this.session.id}.json`);
+    await writeFile(file + '.tmp', JSON.stringify(this.session));
+    await import('node:fs/promises').then((fs) => fs.rename(file + '.tmp', file));
+  }
+
+  async listSessions(): Promise<SessionSummary[]> {
+    await mkdir(this.sessionsDir(), { recursive: true });
+    const out: SessionSummary[] = [];
+    for (const f of await readdir(this.sessionsDir())) {
+      if (!f.endsWith('.json')) continue;
+      try {
+        const rec = JSON.parse(await readFile(path.join(this.sessionsDir(), f), 'utf8')) as SessionRecord;
+        const { events, ...rest } = rec;
+        out.push({ ...rest, eventCount: events.length });
+      } catch {
+        /* skip broken file */
+      }
+    }
+    return out.sort((a, b) => b.startedAt - a.startedAt);
+  }
+
+  async readSession(id: string): Promise<SessionRecord | null> {
+    if (!/^[\w-]+$/.test(id)) return null;
+    try {
+      return JSON.parse(await readFile(path.join(this.sessionsDir(), `${id}.json`), 'utf8'));
+    } catch {
+      return null;
+    }
+  }
+
+  async deleteSession(id: string): Promise<boolean> {
+    if (!/^[\w-]+$/.test(id) || id === this.session?.id && this.state.phase === 'running') return false;
+    await rm(path.join(this.sessionsDir(), `${id}.json`), { force: true });
+    return true;
+  }
+}

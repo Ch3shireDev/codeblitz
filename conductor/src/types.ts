@@ -1,0 +1,47 @@
+export type Side = 'backend' | 'frontend';
+
+/** One recorded thing that happened during a session. `t` is epoch ms. */
+export interface BlitzEvent {
+  t: number;
+  src: string;
+  type: string;
+  [key: string]: unknown;
+}
+
+export interface SplitResult {
+  id: string;
+  name: string;
+  kind: 'api' | 'ui';
+  /** ms from session start when the check first passed */
+  at: number | null;
+}
+
+export interface CheckState {
+  id: string;
+  name: string;
+  kind: 'api' | 'ui';
+  ok: boolean | null;
+  message?: string;
+  checkedAt?: number;
+}
+
+export type SessionStatus = 'solved' | 'dnf' | 'running';
+
+export interface SessionRecord {
+  version: 1;
+  id: string;
+  taskId: string;
+  taskTitle: string;
+  startedAt: number;
+  endedAt: number | null;
+  status: SessionStatus;
+  totalMs: number | null;
+  splits: SplitResult[];
+  events: BlitzEvent[];
+}
+
+export interface SessionSummary extends Omit<SessionRecord, 'events'> {
+  eventCount: number;
+}
+
+export type Phase = 'idle' | 'preparing' | 'ready' | 'inspecting' | 'running' | 'finished';

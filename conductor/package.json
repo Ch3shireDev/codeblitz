@@ -1,0 +1,21 @@
+{
+  "name": "codeblitz-conductor",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Runs CodeBlitz sessions: resets workspaces, judges solutions, records events.",
+  "scripts": {
+    "start": "node src/server.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": { "node": ">=24" },
+  "dependencies": {
+    "express": "^5.3.0",
+    "playwright": "1.66.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^24.0.0",
+    "typescript": "^6.0.0"
+  }
+}
