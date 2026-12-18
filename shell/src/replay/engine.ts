@@ -75,9 +75,13 @@ function apply(f: Frame, ev: BlitzEvent): void {
   const side = ev.src;
   const files = f.files[side];
   const editedAt = f.editedAt[side];
-  // Recorder >= 0.3: a change that left the document clean is a reload from disk (another window
-  // echoing autosave, or an external tool). Undo/redo back to the saved state is the exception.
-  if ((ev.type === 'edit' || ev.type === 'full') && ev.dirty === false && !ev.reason) {
+  // Recorder >= 0.3: a change that left the document clean is usually a reload from disk. From another
+  // window it is an echo of typing already applied: skip it. From the window that is typing it is real:
+  // VS Code reports the first keystroke after every autosave as clean (the dirty flag lags the change),
+  // and skipping those desynced the whole file (2026-12-18: 566 lost keystrokes). The length check below
+  // still rejects anything that does not fit.
+  if ((ev.type === 'edit' || ev.type === 'full') && ev.dirty === false && !ev.reason
+    && ev.win && f.writer[side] && ev.win !== f.writer[side]) {
     f.echoes++;
     return;
   }

@@ -7,6 +7,7 @@ import { useArenaState, useFrame } from './useArena';
 import { useFocusTracking } from './focus';
 import { Panes } from './Panes';
 import { RecheckButton } from './RecheckButton';
+import { buildBlock } from './buildBlock';
 
 export function Arena({ config, visible = true }: { config: Config; visible?: boolean }) {
   const { state, now } = useArenaState();
@@ -126,6 +127,21 @@ function EnvDots({ state }: { state: ArenaState }) {
   );
 }
 
+/** One small line under the split name: what the judge is doing with it, or what is still missing. */
+function SplitStatus({ state, id, done }: { state: ArenaState; id: string; done: boolean }) {
+  if (state.phase !== 'running') return null;
+  const c = state.checks.find((x) => x.id === id);
+  let text = '';
+  let cls = '';
+  const blocked = c?.ok !== true ? buildBlock(state, c?.kind) : null;
+  if (blocked) { text = `⚠ ${blocked}`; cls = 'build'; }
+  else if (state.current === id) { text = 'sprawdzam…'; cls = 'now'; }
+  else if (c?.ok === false && c.message) { text = c.message; cls = done ? 'regress' : 'fail'; }
+  else if (!done && (c?.ok === null || c?.ok === undefined)) text = c?.kind === 'ui' && !state.env.app ? 'czeka na Angulara' : 'czeka na sprawdzenie';
+  if (!text) return null;
+  return <span className={`split-status ${cls}`}>{text}</span>;
+}
+
 function SplitStrip({ state, task, best, elapsed }: { state: ArenaState; task?: TaskInfo; best: ReturnType<typeof bestFor>; elapsed: number }) {
   const defs = state.splits.length ? state.splits : task?.splits.map((s) => ({ ...s, at: null })) ?? [];
   const checks = new Map(state.checks.map((c) => [c.id, c]));
@@ -135,13 +151,17 @@ function SplitStrip({ state, task, best, elapsed }: { state: ArenaState; task?: 
       {defs.map((s, i) => {
         const c = checks.get(s.id);
         const pbAt = best.pb?.splits.find((x) => x.id === s.id)?.at ?? null;
-        const cls = s.at !== null ? 'done' : c?.ok === false ? 'fail' : i === nextIdx && state.phase === 'running' ? 'next' : '';
+        const blocked = state.phase === 'running' && c?.ok !== true ? buildBlock(state, s.kind) : null;
+        const cls = [s.at !== null ? 'done' : blocked ? 'build' : c?.ok === false ? 'fail' : i === nextIdx && state.phase === 'running' ? 'next' : '',
+          s.at !== null && blocked ? 'build' : ''].join(' ');
         const conditions = task?.splits.find((x) => x.id === s.id)?.conditions ?? [];
-        const title = [c?.ok === false && c.message ? `✘ ${c.message}` : '', ...conditions.map((x) => `• ${x}`)].filter(Boolean).join('\n');
+        const title = [blocked ? `⚠ ${blocked}: test nie ma czego sprawdzić, dopóki kod się nie skompiluje` : '',
+          c?.ok === false && c.message ? `✘ ${c.message}` : '', ...conditions.map((x) => `• ${x}`)].filter(Boolean).join('\n');
         return (
           <div key={s.id} className={`split ${cls}`} title={title}>
             <span className="split-name">{s.name}</span>
             {state.phase === 'running' && <RecheckButton state={state} ids={[s.id]} className="split-recheck" />}
+            <SplitStatus state={state} id={s.id} done={s.at !== null} />
             <span className="split-time">
               {s.at !== null ? fmtTime(s.at, 1) : state.phase === 'running' && i === nextIdx ? fmtTime(elapsed, 0) : ''}
               {s.at !== null && pbAt !== null && <em className={s.at <= pbAt ? 'ahead' : 'behind'}>{fmtDelta(s.at - pbAt)}</em>}
@@ -159,7 +179,20 @@ function Overlay({ state, task, act, best, inspectLeft, taskId }: {
 }) {
   const specHtml = useMemo(() => (task ? marked.parse(task.spec, { async: false }) as string : ''), [task]);
   const scrollRef = useRef<HTMLDivElement>(null);
+  // The overlay can be hidden to browse the preview and the code (e.g. after a solve); a new phase shows it again.
+  const [hiddenIn, setHiddenIn] = useState<string | null>(null);
   if (state.phase === 'running') return null;
+  const hideable = state.phase === 'idle' || state.phase === 'ready' || state.phase === 'finished';
+  if (hideable && hiddenIn === `${state.phase}:${state.sessionId}`) {
+    return (
+      <button className="overlay-restore" onClick={() => setHiddenIn(null)}>
+        ▲ {state.phase === 'finished' ? 'Pokaż wynik' : 'Pokaż panel'}
+      </button>
+    );
+  }
+  const hideButton = hideable && (
+    <button className="ghost small card-close" title="Ukryj, żeby przeglądać podgląd i kod" onClick={() => setHiddenIn(`${state.phase}:${state.sessionId}`)}>✕</button>
+  );
 
   let card;
   if (state.phase === 'idle') {
@@ -169,7 +202,7 @@ function Overlay({ state, task, act, best, inspectLeft, taskId }: {
       <p>
         <b>Scramble</b> przywraca oba projekty do szablonu i restartuje <code>dotnet watch</code> oraz <code>ng serve</code>.
         Potem masz {task?.inspectionSeconds ?? 15} s inspekcji na przeczytanie zadania i zegar rusza.
-        Zegar staje sam, gdy wszystkie testy sędziego przejdą.
+        Zegar staje sam w chwili zaliczenia ostatniego etapu.
       </p>
       <button className="primary big" onClick={() => act(() => api.prepare(taskId))}>🔀 Scramble</button>
     </>;
@@ -221,7 +254,11 @@ function Overlay({ state, task, act, best, inspectLeft, taskId }: {
       </div>
     </>;
   }
-  return <div className="overlay"><div className="card">{card}</div></div>;
+  return (
+    <div className="overlay" onClick={(e) => { if (hideable && e.target === e.currentTarget) setHiddenIn(`${state.phase}:${state.sessionId}`); }}>
+      <div className="card">{hideButton}{card}</div>
+    </div>
+  );
 }
 
 function EnvList({ state }: { state: ArenaState }) {

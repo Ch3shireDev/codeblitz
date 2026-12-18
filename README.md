@@ -2,7 +2,7 @@
 
 Speedcubing dla programistów fullstack. Dostajesz zadanie (np. CRUD listy osób),
 dwa okna VS Code w przeglądarce (ASP.NET i Angular) oraz podgląd aplikacji.
-Zegar rusza po inspekcji i staje sam, gdy wszystkie testy sędziego przejdą.
+Zegar rusza po inspekcji i staje sam w chwili zaliczenia ostatniego etapu.
 Każda próba jest nagrywana co do znaku, więc później możesz ją odtworzyć i przeanalizować.
 
 ```

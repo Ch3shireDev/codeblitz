@@ -70,6 +70,9 @@ Lokalnie nie ma `dotnet` ani Angular CLI. Wszystko, co ich wymaga, uruchamiaj w 
   na jednym folderze, a drugie widzi pisanie jako przeładowania, w swojej kolejności. Silnik pomija zmiany
   z `dirty: false` bez `reason` (echa), a kursor i aktywny plik bierze z okna, które ostatnio pisało.
   **Nie gate'uj na `window.state.focused`**: w iframe nie jest raportowany wiarygodnie i gubił prawdziwe edycje (0.2).
+- `dirty: false` znaczy „przeładowanie z dysku” tylko z **innego** okna niż to, które pisze. VS Code zgłasza
+  pierwszy znak po każdym autosave jako czysty (flaga spóźnia się za zmianą): silnik, który pomijał wszystkie
+  czyste edycje, gubił setki znaków na próbę (2026-12-18). Echo = `dirty: false` z `win` ≠ ostatnio piszące okno.
 - Snapshoty z dysku tylko dla plików **nieotwartych** w edytorze. Autosave zostaje w tyle za buforem, więc
   odczyt dysku przy ciągłym pisaniu nagrywał starszą treść. Otwarty dokument i tak zgłasza przeładowania.
 - Silnik replayu odrzuca edycje, które nie pasują długością do odtwarzanego stanu (`desync`), oraz snapshoty
@@ -88,6 +91,9 @@ Lokalnie nie ma `dotnet` ani Angular CLI. Wszystko, co ich wymaga, uruchamiaj w 
 - Tokeny gotowości czyści się **na początku** scramble'a. Strony resetują się po kolei, więc druga strona
   przez chwilę miała jeszcze stary token (stary serwer żyje) i arena przechodziła w `ready` w połowie resetu.
   Test: wgraj działające rozwiązanie, scramble, start w chwili `ready` i `POST /api/judge/check`: nic nie może przejść.
+- **Koniec próby = zaliczenie ostatniego etapu** (każdy split ma `at`), nie „wszystkie testy zielone w jednym cyklu”:
+  wcześniejszy test UI potrafi chwilowo spaść przy przeładowaniu strony i zegar chodził jeszcze kilka sekund.
+  Sędzia nanosi wynik każdego testu od razu (`onResult` w `judge.run`), nie po całym cyklu.
 - Czas splitu i czas końcowy to **zakończenie** testu (`checkedAt`), nie początek cyklu ani testu. Cykl sędziego
   trwa kilkanaście sekund, a test UI może przejść, bo strona przeładowała się w trakcie jego czekania. Czasy nie
   mogą wypaść przed faktycznym zapisem kodu.
@@ -103,8 +109,18 @@ Lokalnie nie ma `dotnet` ani Angular CLI. Wszystko, co ich wymaga, uruchamiaj w 
   `tail ---disable-inotify`. Nowy dev server w nowym stosie też ustaw na polling.
   Test: zajmij pulę (skrypt z `inotify_init1` w pętli, zostaw 2 wolne) i zrób kilka scramble'i.
 - Rozszerzenia VS Code pochodzą z Open VSX (code-server nie ma dostępu do Marketplace Microsoftu).
-- Ustawienia edytora: [workspaces/common/settings.json](workspaces/common/settings.json).
-  Autosave 400 ms jest celowy: dev servery i sędzia reagują na zapis.
+- Ustawienia edytora: [workspaces/common/settings.json](workspaces/common/settings.json), skróty:
+  [keybindings.json](workspaces/common/keybindings.json) (Ctrl+D = duplikuj zaznaczenie/linię).
+  Autosave 400 ms jest celowy: dev servery i sędzia reagują na zapis. Formatowanie: **Ctrl+S = sformatuj, potem zapisz**
+  (`runCommands` w keybindings.json; Prettier z `.prettierrc` szablonu dla html/ts/css, OmniSharp dla C#).
+  Samo `editor.formatOnSave` nie wystarcza: przez autosave plik jest już zapisany w chwili Ctrl+S, a VS Code
+  przy zapisie niezmienionego pliku nie formatuje. Autosave nie formatuje celowo (kod nie skacze pod kursorem).
+- Ctrl+. (szybkie poprawki) przejmuje na Linuksie IBus (wybór emoji), zanim skrót dotrze do przeglądarki:
+  areną tego nie da się obejść, trzeba wyłączyć skrót w IBus. Dlatego szybkie poprawki są też pod **Alt+Enter**.
+- Wzorzec błędu builda backendu `Unhandled exception.` tylko na początku linii (crash procesu). Wyjątek w żądaniu
+  („An unhandled exception has occurred while executing the request”) to nie błąd builda.
+- Logi: powtarzające się bloki ze stosem (`   at …`) zwija [logcollapse.ts](conductor/src/logcollapse.ts) (pierwsze
+  2 w całości, potem 1 linia z licznikiem). Sędzia co cykl wywołuje te same wyjątki i zjadały limit 20 tys. linii.
 
 ### Zadania i sędzia
 - Sędzia ma być niezależny od stosu: API przez HTTP na `:5000`, UI przez Playwright na `:4200`,
@@ -131,10 +147,18 @@ Lokalnie nie ma `dotnet` ani Angular CLI. Wszystko, co ich wymaga, uruchamiaj w 
 - Ramki VS Code mają `color-scheme: light`, bo strona code-servera nie deklaruje schematu. Gdy schemat
   ramki i strony się różni, Chrome maluje nieprzezroczyste **białe** tło do czasu narysowania motywu.
   Przy zgodnych schematach tło strony jest przezroczyste i widać ciemne tło ramki.
+- Nakładki areny (start, gotowe, wynik) da się schować (✕ albo klik w tło), żeby klikać w podgląd i kod.
+- Kafelki etapów pokazują pod nazwą stan sędziego: „sprawdzam…” (`state.current`), ostatni błąd, „czeka…”.
+  Przy czerwonym buildzie zamiast mylącego błędu testu („Brak pola…”) pokazują „⚠ błąd kompilacji …”
+  ([buildBlock.ts](shell/src/arena/buildBlock.ts): API zależy od backendu, UI od frontendu i backendu).
 - Arena zostaje zamontowana (ukryta) na innych zakładkach (`App.tsx`), żeby VS Code się nie przeładowywał.
 - Iframe'y z VS Code przeładowują się kilka sekund i tracą stan: nie zmieniaj ich `src` ani `key` przy re-renderze.
 
 ## Weryfikacja zmian
+
+**Tryb AI: każdy start do testów rób przez API z `{"actor":"ai"}`** (`POST /api/session/go`). Sesja zapisuje się
+z `actor: "ai"` i znika z Historii, PB i statystyk (`GET /api/sessions?ai=1` je pokazuje, replay po id działa).
+Start z przeglądarki jest zawsze ludzki, więc nie klikaj Start w arenie do testów. Takich sesji nie trzeba usuwać.
 
 **Zanim zrobisz scramble/start do testów, sprawdź, czy użytkownik nie używa areny** (`GET /api/state`: faza
 `running`, świeże edycje w ostatniej sesji). Scramble kasuje workspace'y: 2026-12-17 testy nadpisały pracę
@@ -145,7 +169,8 @@ Same typy nie wystarczą. Po zmianach dotykających przebiegu próby przejdź j�
 Scramble → (Inspekcja) → Start → edycja w obu VS Code → rozwiązanie zalicza wszystkie splity →
 ekran wyniku → Replay (przewijanie, oba edytory, analiza) → Historia → `verify-replay.sh`.
 Szybkie rozwiązanie wzorcowe można wgrać do kontenerów przez `docker compose cp` + `exec`.
-Sesje testowe usuń potem z Historii, żeby nie psuły statystyk użytkownika.
+Pliki można wgrać przez `docker compose cp` dopiero po `hello` od recordera (VS Code załadowany), inaczej zmiana
+nie trafi do nagrania i `verify-replay.sh` pokaże rozbieżność.
 
 ## Git
 

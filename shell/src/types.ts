@@ -36,6 +36,7 @@ export interface SessionSummary {
   status: 'solved' | 'dnf' | 'running';
   totalMs: number | null;
   splits: SplitResult[];
+  actor?: 'human' | 'ai';
   eventCount?: number;
 }
 
@@ -74,6 +75,7 @@ export interface ArenaState {
   };
   message: string | null;
   checking: string[];
+  current?: string | null;
   serverNow: number;
 }
 

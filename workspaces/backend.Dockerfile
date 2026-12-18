@@ -38,6 +38,7 @@ RUN code-server --install-extension /tmp/recorder.vsix \
  && (code-server --install-extension muhammad-sammy.csharp || echo "C# extension unavailable, continuing") \
  && mkdir -p /home/coder/.local/share/code-server/User
 COPY --chown=coder:coder workspaces/common/settings.json /home/coder/.local/share/code-server/User/settings.json
+COPY --chown=coder:coder workspaces/common/keybindings.json /home/coder/.local/share/code-server/User/keybindings.json
 
 ENV CODEBLITZ_SOURCE=backend \
     CODEBLITZ_WORKDIR=/workspace/backend \

@@ -4,9 +4,12 @@ import type { Side } from './types.ts';
 // eslint-disable-next-line no-control-regex
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007]*\u0007/g;
 
+// Backend "Unhandled exception." only at line start: that is the process crashing. ASP.NET's per-request
+// "An unhandled exception has occurred while executing the request." is not a build error (it marked the
+// build red for minutes on 2026-12-18, every time the judge sent invalid JSON).
 const PATTERNS: Record<Side, { error: RegExp[]; ok: RegExp[] }> = {
   backend: {
-    error: [/\berror (CS|MSB|NU|ASP)\d+/i, /Build FAILED/i, /build failed/i, /Unhandled exception/i, /dotnet watch ❌/, /inotify/i, /address already in use/i],
+    error: [/\berror (CS|MSB|NU|ASP)\d+/i, /Build FAILED/i, /build failed/i, /^Unhandled exception\./,  /dotnet watch ❌/, /inotify/i, /address already in use/i],
     ok: [/Now listening on/i, /Application started/i, /Hot reload (of changes )?succeeded/i, /Build succeeded/i, /changes applied/i],
   },
   frontend: {

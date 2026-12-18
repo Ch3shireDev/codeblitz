@@ -24,6 +24,7 @@ async function create(ctx: CheckContext, extra: Partial<Person> = {}): Promise<P
   const p = r.json as Person;
   if (!p || p.id === undefined || p.id === null) fail('POST /api/people: odpowiedź bez pola "id"');
   if (p.firstName !== body.firstName || p.lastName !== body.lastName) fail('POST /api/people: zwrócona osoba ma inne firstName/lastName');
+  if (extra.email === undefined && p.email !== body.email) fail(`POST /api/people: zwrócona osoba ma inny email (${p.email ?? 'brak'})`);
   ctx.cleanup(() => ctx.http('DELETE', `${ctx.api}/api/people/${p.id}`));
   return p;
 }
@@ -70,7 +71,7 @@ export const splits: SplitDef[] = [
     kind: 'api',
     conditions: [
       'POST /api/people {firstName, lastName, email} → 200 lub 201',
-      'odpowiedź ma id i te same firstName, lastName',
+      'odpowiedź ma id i te same firstName, lastName, email',
       'GET /api/people/{id} → 200, ta sama osoba',
       'osoba jest na liście GET /api/people',
     ],
@@ -141,7 +142,7 @@ export const splits: SplitDef[] = [
     conditions: [
       'tworzy osobę przez API i otwiera :4200',
       'jest [data-testid=person-row] z jej imieniem',
-      'ten sam wiersz zawiera nazwisko',
+      'ten sam wiersz zawiera nazwisko i e-mail',
     ],
     run: async (ctx) => {
       const p = await create(ctx);
@@ -150,6 +151,7 @@ export const splits: SplitDef[] = [
         .catch(() => fail(`Brak [data-testid=person-row] z imieniem ${p.firstName}`));
       const text = await row(ctx, p.firstName).first().innerText();
       if (!text.includes(p.lastName)) fail('Wiersz nie zawiera nazwiska');
+      if (p.email && !text.includes(p.email)) fail(`Wiersz nie zawiera e-maila (${p.email})`);
     },
   },
   {
@@ -161,7 +163,7 @@ export const splits: SplitDef[] = [
       'wpisuje dane w first-name, last-name, email',
       'klika save',
       'bez przeładowania pojawia się person-row z nowym imieniem',
-      'osoba jest w API z tym nazwiskiem',
+      'osoba jest w API z tym nazwiskiem i e-mailem',
     ],
     run: async (ctx) => {
       await openApp(ctx);
@@ -173,12 +175,14 @@ export const splits: SplitDef[] = [
       });
       await ctx.page.getByTestId('first-name').fill(firstName).catch(() => fail('Brak pola [data-testid=first-name]'));
       await ctx.page.getByTestId('last-name').fill(lastName).catch(() => fail('Brak pola [data-testid=last-name]'));
-      await ctx.page.getByTestId('email').fill(`${firstName.toLowerCase()}@blitz.dev`).catch(() => fail('Brak pola [data-testid=email]'));
+      const email = `${firstName.toLowerCase()}@blitz.dev`;
+      await ctx.page.getByTestId('email').fill(email).catch(() => fail('Brak pola [data-testid=email]'));
       await ctx.page.getByTestId('save').click().catch(() => fail('Brak przycisku [data-testid=save]'));
       await row(ctx, firstName).first().waitFor({ state: 'visible' }).catch(() => fail('Po zapisie nowa osoba nie pojawia się na liście'));
       const p = await findByName(ctx, firstName);
       if (!p) fail('Osoba dodana w UI nie istnieje w API');
       if (p.lastName !== lastName) fail('Osoba dodana w UI ma złe nazwisko w API');
+      if (p.email !== email) fail(`Osoba dodana w UI ma zły e-mail w API (${p.email ?? 'brak'})`);
     },
   },
   {
@@ -192,6 +196,7 @@ export const splits: SplitDef[] = [
       'zmienia last-name i klika save',
       'lista pokazuje nowe nazwisko',
       'w API zmienione nazwisko, bez nowej osoby',
+      'potem formularz znowu DODAJE: nowe dane + save → nowa osoba, edytowana bez zmian',
     ],
     run: async (ctx) => {
       const p = await create(ctx);
@@ -209,6 +214,26 @@ export const splits: SplitDef[] = [
       const all = await list(ctx);
       if (all.find((x) => String(x.id) === String(p.id))?.lastName !== lastName) fail('Edycja w UI nie zapisała się w API');
       if (all.filter((x) => x.firstName === p.firstName).length > 1) fail('Edycja utworzyła nową osobę zamiast zmienić istniejącą');
+
+      // After saving an edit the form must go back to adding (a common bug: it stays in edit mode
+      // and the next "save" overwrites the person edited a moment ago).
+      const nextFirst = ctx.uid('Po');
+      const nextLast = ctx.uid('Edycji');
+      ctx.cleanup(async () => {
+        const q = await findByName(ctx, nextFirst);
+        if (q) await ctx.http('DELETE', `${ctx.api}/api/people/${q.id}`);
+      });
+      await ctx.page.getByTestId('first-name').fill(nextFirst);
+      await ctx.page.getByTestId('last-name').fill(nextLast);
+      await ctx.page.getByTestId('email').fill(`${nextFirst.toLowerCase()}@blitz.dev`).catch(() => {});
+      await ctx.page.getByTestId('save').click();
+      await row(ctx, nextFirst).first().waitFor({ state: 'visible' })
+        .catch(() => fail('Po zapisie edycji formularz nie dodaje nowej osoby (zostaje w trybie edycji?)'));
+      const after = await list(ctx);
+      const edited = after.find((x) => String(x.id) === String(p.id));
+      if (!edited || edited.firstName !== p.firstName || edited.lastName !== lastName)
+        fail('Zapis po edycji nadpisał edytowaną osobę zamiast dodać nową: po zapisie edycji wróć do trybu dodawania');
+      if (!after.some((x) => x.firstName === nextFirst && x.lastName === nextLast)) fail('Osoby dodanej po edycji nie ma w API');
     },
   },
   {

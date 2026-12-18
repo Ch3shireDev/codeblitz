@@ -39,6 +39,8 @@ export interface SessionRecord {
   status: SessionStatus;
   totalMs: number | null;
   splits: SplitResult[];
+  /** 'ai': a test run by an agent. Kept on disk (replayable by id) but left out of history, PBs and stats. */
+  actor?: 'human' | 'ai';
   events: BlitzEvent[];
 }
 

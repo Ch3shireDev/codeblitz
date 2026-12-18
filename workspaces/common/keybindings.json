@@ -1,0 +1,21 @@
+// CodeBlitz: Ctrl+D duplicates the selection (or the line when nothing is selected), like in JetBrains IDEs.
+// VS Code's default Ctrl+D ("add next occurrence to selection") stays on Ctrl+Alt+D.
+//
+// Alt+Enter opens quick fixes / code actions (as in JetBrains IDEs). Ctrl+. does not reach the browser on Linux:
+// IBus takes it for its emoji picker.
+//
+// Ctrl+S formats, then saves. "editor.formatOnSave" alone is not enough: with autosave every 400 ms the file is
+// almost always already saved when Ctrl+S is pressed, and VS Code skips save participants (format) for a file
+// without changes. Files with no formatter keep the plain save.
+[
+  { "key": "ctrl+d", "command": "-editor.action.addSelectionToNextFindMatch", "when": "editorFocus" },
+  { "key": "ctrl+d", "command": "editor.action.duplicateSelection", "when": "editorTextFocus && !editorReadonly" },
+  { "key": "ctrl+alt+d", "command": "editor.action.addSelectionToNextFindMatch", "when": "editorFocus" },
+  { "key": "alt+enter", "command": "editor.action.quickFix", "when": "editorHasCodeActionsProvider && textInputFocus && !editorReadonly" },
+  {
+    "key": "ctrl+s",
+    "command": "runCommands",
+    "args": { "commands": ["editor.action.formatDocument", "workbench.action.files.save"] },
+    "when": "editorTextFocus && !editorReadonly && editorHasDocumentFormattingProvider"
+  }
+]

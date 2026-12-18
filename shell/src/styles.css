@@ -244,3 +244,20 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width
 .checks > li.ok .conditions { opacity: 0.6; }
 .spec pre { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; overflow-x: auto; font: 11.5px/1.45 var(--mono); }
 .spec pre code { background: none; padding: 0; }
+
+/* ---------- hideable overlay ---------- */
+.overlay .card { position: relative; }
+.card-close { position: absolute; top: 8px; right: 8px; padding: 2px 8px; }
+.overlay-restore { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 5; box-shadow: 0 4px 18px rgba(0,0,0,.5); }
+
+/* ---------- split status line ---------- */
+.split-status { font-size: 10px; line-height: 1.25; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; margin-top: 1px; }
+.split-status.fail { color: #ffb4b4; }
+.split-status.regress { color: #f5c542; }
+.split-status.now { color: var(--accent, #f5c542); }
+
+/* ---------- red build blocks the stage ---------- */
+.split.build { border-color: #b7791f; }
+.split.build .split-name { color: #f5c542; }
+.split-status.build { color: #f5c542; font-weight: 600; }
+.checks .msg.build { color: #f5c542; }

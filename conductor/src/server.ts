@@ -75,7 +75,8 @@ app.post('/api/session/prepare', wrap(async (req) => {
   return { ok: true };
 }));
 app.post('/api/session/inspect', wrap(() => arena.inspect()));
-app.post('/api/session/go', wrap(() => arena.go()));
+// Agents testing the arena start with {"actor":"ai"}: the attempt is recorded but hidden from history/PBs.
+app.post('/api/session/go', wrap((req) => arena.go(req.body?.actor === 'ai' ? 'ai' : 'human')));
 app.post('/api/session/finish', wrap(() => arena.finish('dnf')));
 app.post('/api/judge/check', wrap(async (req) => {
   const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : undefined;
@@ -89,7 +90,7 @@ app.post('/api/events', wrap((req) => {
 }));
 app.get('/api/ext/poll', wrap((req) => ({ commands: arena.takeExtCommands(String(req.query.src ?? '')) })));
 
-app.get('/api/sessions', wrap(() => arena.listSessions()));
+app.get('/api/sessions', wrap((req) => arena.listSessions(req.query.ai === '1')));
 app.get('/api/sessions/:id', wrap(async (req, res) => {
   const rec = await arena.readSession(String(req.params.id));
   if (!rec) return res.status(404).json({ error: 'not found' });

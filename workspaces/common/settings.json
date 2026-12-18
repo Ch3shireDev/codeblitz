@@ -26,6 +26,11 @@
   "csharp.suppressBuildAssetsNotification": true,
   "csharp.suppressDotnetRestoreNotification": true,
   "workbench.panel.defaultLocation": "bottom",
+  "prettier.resolveGlobalModules": false,
+  "[html]": { "editor.defaultFormatter": "esbenp.prettier-vscode", "editor.formatOnSave": true },
+  "[typescript]": { "editor.defaultFormatter": "esbenp.prettier-vscode", "editor.formatOnSave": true },
+  "[css]": { "editor.defaultFormatter": "esbenp.prettier-vscode", "editor.formatOnSave": true },
+  "[csharp]": { "editor.defaultFormatter": "muhammad-sammy.csharp", "editor.formatOnSave": true },
   "files.exclude": {
     "**/bin": true,
     "**/obj": true,

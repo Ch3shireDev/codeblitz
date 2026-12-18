@@ -1,7 +1,7 @@
 # Lista osób — CRUD
 
 Zbuduj najprostszy pełny CRUD dla osób: API w ASP.NET i widok w Angularze.
-Zegar zatrzymuje się sam, gdy wszystkie testy sędziego przejdą jednocześnie.
+Zegar zatrzymuje się sam w chwili zaliczenia ostatniego etapu (każdy etap zaliczony co najmniej raz).
 
 ## Model
 
@@ -86,6 +86,9 @@ Dla osoby Ada Lovelace w DOM-ie musi więc być taki wiersz:
 - Zamiast `<tr>` może być `<li>`, `<div>` czy karta: liczy się atrybut, nie tag.
 - `data-testid` na `<table>` albo `<tbody>` nie zadziała: wtedy cała lista byłaby jednym „wierszem”.
 - Po `edit` pola formularza muszą zawierać dane tej osoby, a `save` ma zapisać zmianę (PUT), nie dodać nową osobę.
+- Po zapisie edycji formularz wraca do **dodawania**: kolejne `save` tworzy nową osobę (POST) i nie rusza
+  właśnie edytowanej.
+- Wiersz pokazuje imię, nazwisko i e-mail; e-mail z formularza musi trafić do API.
 
 ## Etapy (splity)
 
@@ -100,5 +103,5 @@ uruchamia sprawdzenie od razu, bez czekania na następny cykl sędziego.
 5. **API: walidacja** — `400` dla brakujących pól
 6. **UI: lista** — osoba dodana przez API widoczna na liście
 7. **UI: dodawanie** — formularz tworzy osobę
-8. **UI: edycja** — `edit` → zmiana → `save`
+8. **UI: edycja** — `edit` → zmiana → `save`, a potem `save` z nowymi danymi znowu **dodaje** osobę
 9. **UI: usuwanie** — `delete` usuwa wiersz

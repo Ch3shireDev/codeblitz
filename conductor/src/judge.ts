@@ -58,9 +58,15 @@ export class Judge {
     return this.browser;
   }
 
-  async run(splits: SplitDef[], kinds: Array<'api' | 'ui'>): Promise<CheckState[]> {
+  /**
+   * `onStart` is told which split is being checked right now (shown live in the arena); `onResult` gets each
+   * result as soon as its check (and cleanup) is done, so a stage turns green without waiting for the cycle.
+   */
+  async run(splits: SplitDef[], kinds: Array<'api' | 'ui'>, onStart?: (id: string) => void,
+    onResult?: (r: CheckState) => void): Promise<CheckState[]> {
     const results: CheckState[] = [];
     for (const split of splits.filter((s) => kinds.includes(s.kind))) {
+      onStart?.(split.id);
       const cleanups: Array<() => Promise<unknown>> = [];
       const startedAt = Date.now();
       let page: CheckContext['page'] | null = null;
@@ -88,6 +94,7 @@ export class Judge {
         for (const fn of cleanups.reverse()) await fn().catch(() => {});
         await browserCtx?.close().catch(() => {});
       }
+      onResult?.(results[results.length - 1]);
     }
     return results;
   }

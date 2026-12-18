@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { marked } from 'marked';
 import { Snippets } from './Snippets';
 import { RecheckButton } from './RecheckButton';
+import { buildBlock } from './buildBlock';
 import { fmtTime } from '../format';
 import type { ArenaState, TaskInfo } from '../types';
 
@@ -156,7 +157,9 @@ function JudgePanel({ state, task }: { state: ArenaState; task?: TaskInfo }) {
                   {done !== undefined && done !== null && <span className="num muted small">{fmtTime(done, 1)}</span>}
                   {state.phase === 'running' && <RecheckButton state={state} ids={[s.id]} />}
                 </div>
-                {c?.ok === false && c.message && <div className="msg">{c.message}</div>}
+                {c?.ok !== true && buildBlock(state, s.kind) ? (
+                  <div className="msg build">⚠ {buildBlock(state, s.kind)}: najpierw napraw kompilację (błędy niżej)</div>
+                ) : c?.ok === false && c.message && <div className="msg">{c.message}</div>}
                 {!!s.conditions?.length && (
                   <ol className="conditions">{s.conditions.map((x, i) => <li key={i}>{x}</li>)}</ol>
                 )}

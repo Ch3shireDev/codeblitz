@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { Judge } from './judge.ts';
+import { LogCollapser } from './logcollapse.ts';
 import { LogTail, type BuildStatus } from './logs.ts';
 import type { TaskDef } from './tasks.ts';
 import { resetWorkspace, restartDevServer, snapshotWorkspace, type WorkspacePaths } from './workspace.ts';
@@ -42,6 +43,8 @@ export interface ArenaState {
   message: string | null;
   /** Splits being checked on demand right now (spinner in the UI). */
   checking: string[];
+  /** The split the judge is running at this moment (either cycle or on demand). */
+  current: string | null;
   serverNow: number;
 }
 
@@ -69,6 +72,23 @@ export class Arena extends EventEmitter {
   private session: SessionRecord | null = null;
   private dirty = false;
   private logLines = 0;
+  private collapsers = this.makeCollapsers();
+
+  private makeCollapsers(): Record<Side, LogCollapser> {
+    return {
+      backend: new LogCollapser((line) => this.recordLog('backend', line)),
+      frontend: new LogCollapser((line) => this.recordLog('frontend', line)),
+    };
+  }
+
+  private recordLog(side: Side, line: string): void {
+    // Stamped when recorded (a block is held back up to 400 ms): events stay in time order.
+    const t = Date.now();
+    if (!this.session || this.logLines > MAX_LOG_LINES) return;
+    this.logLines++;
+    if (this.logLines > MAX_LOG_LINES) line = `⚠ osiągnięto limit ${MAX_LOG_LINES} linii logów: dalsze logi tej próby nie są nagrywane`;
+    this.record({ t, src: side, type: 'log', line });
+  }
   private extCommands: Record<string, string[]> = {};
   private judging = false;
   private lastUiRun = 0;
@@ -103,6 +123,7 @@ export class Arena extends EventEmitter {
       },
       message: null,
       checking: [],
+      current: null,
     };
     this.tails = {
       backend: this.makeTail('backend'),
@@ -115,9 +136,8 @@ export class Arena extends EventEmitter {
       side,
       path.join(this.cfg.paths.runtime, 'logs', `${side}.log`),
       (line) => {
-        if (this.state.phase !== 'running' || this.logLines >= MAX_LOG_LINES) return;
-        this.logLines++;
-        this.record({ t: Date.now(), src: side, type: 'log', line: line.slice(0, 500) });
+        if (this.state.phase !== 'running') return;
+        this.collapsers[side].push(line.slice(0, 500));
       },
       (status, errors) => {
         this.state.env.build[side] = status;
@@ -140,7 +160,7 @@ export class Arena extends EventEmitter {
 
   /** A session still marked "running" on startup was cut short by a restart: mark it DNF. */
   private async closeOrphanedSessions(): Promise<void> {
-    for (const summary of await this.listSessions()) {
+    for (const summary of await this.listSessions(true)) {
       if (summary.status !== 'running') continue;
       const rec = await this.readSession(summary.id);
       if (!rec) continue;
@@ -229,7 +249,8 @@ export class Arena extends EventEmitter {
     this.broadcast();
   }
 
-  async go(): Promise<void> {
+  /** `actor: 'ai'` only from an explicit API call by an agent: a start from the arena is always human. */
+  async go(actor: 'human' | 'ai' = 'human'): Promise<void> {
     if (this.state.phase !== 'inspecting' && this.state.phase !== 'ready') throw new Error('Nie można wystartować w tej fazie.');
     if (this.inspectionTimer) clearTimeout(this.inspectionTimer);
     const task = this.tasks.get(this.state.taskId!)!;
@@ -238,9 +259,11 @@ export class Arena extends EventEmitter {
     this.session = {
       version: 1, id, taskId: task.id, taskTitle: task.title, startedAt: t0, endedAt: null, status: 'running', totalMs: null,
       splits: task.splits.map((s) => ({ id: s.id, name: s.name, kind: s.kind, at: null })),
+      ...(actor === 'ai' ? { actor: 'ai' as const } : {}),
       events: [],
     };
     this.logLines = 0;
+    this.collapsers = this.makeCollapsers();
     for (const side of SIDES) {
       const files = await snapshotWorkspace(this.cfg.paths, side);
       for (const [p, content] of files) this.session.events.push({ t: t0, src: side, type: 'snapshot', path: p, content, initial: true });
@@ -267,6 +290,7 @@ export class Arena extends EventEmitter {
     s.endedAt = at;
     s.status = status;
     s.totalMs = status === 'solved' ? at - s.startedAt : null;
+    for (const side of SIDES) this.collapsers[side].flush();
     s.events.push({ t: at, src: 'conductor', type: 'end', status });
     Object.assign(this.state, { phase: 'finished', endedAt: at, totalMs: s.totalMs, status });
     this.dirty = true;
@@ -346,15 +370,23 @@ export class Arena extends EventEmitter {
     this.judging = true;
     const cycleStart = now;
     try {
-      const results = await this.judge.run(task.splits, kinds);
+      const session = this.session;
+      await this.judge.run(task.splits, kinds, (id) => this.setCurrent(id), (r) => {
+        if (this.session === session && this.state.phase === 'running') this.applyResults([r], cycleStart);
+      });
       if (uiDue) this.lastUiRun = Date.now();
-      if (this.state.phase !== 'running' || this.session?.taskId !== task.id) return;
-      this.applyResults(results, cycleStart);
     } catch (e) {
       console.error('judge failed', e);
     } finally {
       this.judging = false;
+      this.setCurrent(null);
     }
+  }
+
+  private setCurrent(id: string | null): void {
+    if (this.state.current === id) return;
+    this.state.current = id;
+    this.broadcast();
   }
 
   /** "Odśwież": run the given splits (or all) now instead of waiting for the next judge cycle. */
@@ -372,11 +404,12 @@ export class Arena extends EventEmitter {
       this.judging = true;
       const cycleStart = Date.now();
       this.record({ t: cycleStart, src: 'shell', type: 'recheck', ids: splits.map((s) => s.id) });
-      const results = await this.judge.run(splits, ['api', 'ui']);
-      if (this.session === session && this.state.phase === 'running') this.applyResults(results, cycleStart);
-      return results;
+      return await this.judge.run(splits, ['api', 'ui'], (id) => this.setCurrent(id), (r) => {
+        if (this.session === session && this.state.phase === 'running') this.applyResults([r], cycleStart);
+      });
     } finally {
       this.judging = false;
+      this.state.current = null;
       this.state.checking = [];
       this.broadcast();
     }
@@ -402,10 +435,11 @@ export class Arena extends EventEmitter {
       }
     }
     this.broadcast();
-    if (this.state.checks.every((c) => c.ok === true)) {
-      // Solved when the last check needed for the full set finished.
-      const end = Math.max(...this.state.checks.map((c) => c.checkedAt ?? cycleStart));
-      void this.finish('solved', end);
+    // Solved the moment the last split is reached: every stage has passed at least once. Requiring all
+    // checks green in the same cycle kept the clock running after the last stage turned green whenever an
+    // earlier UI check flickered (the page live-reloading mid-test), e.g. +9 s on 2026-12-18.
+    if (s.splits.every((x) => x.at !== null)) {
+      void this.finish('solved', s.startedAt + Math.max(...s.splits.map((x) => x.at!)));
     }
   }
 
@@ -450,7 +484,8 @@ export class Arena extends EventEmitter {
     }
   }
 
-  async listSessions(): Promise<SessionSummary[]> {
+  /** Human attempts only, unless `includeAi` (agent test runs are hidden from history and PBs). */
+  async listSessions(includeAi = false): Promise<SessionSummary[]> {
     await mkdir(this.sessionsDir(), { recursive: true });
     const out: SessionSummary[] = [];
     for (const f of await readdir(this.sessionsDir())) {
@@ -458,6 +493,7 @@ export class Arena extends EventEmitter {
       try {
         const rec = JSON.parse(await readFile(path.join(this.sessionsDir(), f), 'utf8')) as SessionRecord;
         const { events, ...rest } = rec;
+        if (rec.actor === 'ai' && !includeAi) continue;
         out.push({ ...rest, eventCount: events.length });
       } catch {
         /* skip broken file */

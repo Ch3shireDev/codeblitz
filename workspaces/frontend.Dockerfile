@@ -20,8 +20,10 @@ ENV PATH=/workspace/node_modules/.bin:$PATH \
 COPY --from=ext /recorder.vsix /tmp/recorder.vsix
 RUN code-server --install-extension /tmp/recorder.vsix \
  && (code-server --install-extension Angular.ng-template || echo "Angular extension unavailable, continuing") \
+ && code-server --install-extension esbenp.prettier-vscode \
  && mkdir -p /home/coder/.local/share/code-server/User
 COPY --chown=coder:coder workspaces/common/settings.json /home/coder/.local/share/code-server/User/settings.json
+COPY --chown=coder:coder workspaces/common/keybindings.json /home/coder/.local/share/code-server/User/keybindings.json
 
 # --poll: same reason as DOTNET_USE_POLLING_FILE_WATCHER in backend.Dockerfile (host-wide inotify limit).
 ENV CODEBLITZ_SOURCE=frontend \
