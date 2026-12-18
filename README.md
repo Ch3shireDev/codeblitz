@@ -48,14 +48,13 @@ Pliki zapisują się same (autosave 400 ms).
 W obu VS Code działają snippety z katalogu [`snippets/`](snippets/) (prefiks `cb`). Wpisz prefiks i wybierz
 podpowiedź (`Tab` albo `Enter`). Ściągawka jest w arenie w zakładce **Snippety**.
 
+Snippety są tylko na ogólny boilerplate języka i frameworka, taki jak `html:5` czy `ctor`: coś, czego użyłbyś
+w każdym projekcie. Snippety pod konkretne zadanie (jego encje, trasy, pola, `data-testid`) to wklejanie gotowego
+rozwiązania: poprawiają czas, a nie umiejętność, więc ich tu nie ma.
+
 | prefiks | gdzie | co wstawia |
 |---|---|---|
-| `cbcrud` | C# | cały CRUD Minimal API w pamięci (grupa, 5 endpointów, walidacja) |
-| `cbrecord`, `cbstore`, `cbgroup` | C# | rekord encji, słownik w pamięci, grupa endpointów |
-| `cbget`, `cbgetid`, `cbpost`, `cbput`, `cbdelete`, `cbvalid` | C# | pojedyncze endpointy i walidacja |
-| `cbcomp` | TS | cały `app.ts`: lista z API, formularz, edycja, usuwanie |
-| `cbservice`, `cbhttp`, `cbprovide` | TS | serwis CRUD, `inject(HttpClient)`, `provideHttpClient()` |
-| `cbtable`, `cbform`, `cbfield` | HTML | tabela z `@for` i `data-testid`, formularz `ngModel`, pole |
+| `cbhttp`, `cbprovide` | TS | `inject(HttpClient)`, `provideHttpClient()` |
 
 Własne dodasz przez *Snippets: Configure Snippets* w VS Code. Katalog jest zamontowany z repo, więc zapisują się
 tutaj i przetrwają scramble oraz przebudowę obrazów. Analiza replayu pokazuje, ile kodu wstawiono blokowo

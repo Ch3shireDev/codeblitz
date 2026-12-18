@@ -138,6 +138,10 @@ Lokalnie nie ma `dotnet` ani Angular CLI. Wszystko, co ich wymaga, uruchamiaj w 
 - Po zmianie snippetu zweryfikuj go w prawdziwej próbie: rozwinięcie w VS Code (Enter na podpowiedzi;
   Tab z automatyzacji przeglądarki nie dociera do edytora w iframe) i komplet splitów sędziego.
 - Analiza liczy „wstawienia blokowe” (edycja ≥ 30 znaków naraz): snippety i wklejki.
+- **Żadnych snippetów pod zadanie** (jego encje, trasy, pola, `data-testid`, całe endpointy czy komponenty CRUD)
+  i żadnych zaleceń w analizach typu „zrób na to snippet”. Arena ćwiczy umiejętność, a nie wynik jednego zadania.
+  Dozwolony jest tylko ogólny boilerplate języka lub frameworka (poziom `html:5`, `ctor`). Straty z prób (kolejność,
+  odwrócone warunki, brakujące atrybuty) to nawyki do ćwiczenia, nie do automatyzacji.
 
 ### UI
 - Teksty w interfejsie i w `spec.md` po polsku; identyfikatory, kod i komentarze po angielsku.
@@ -186,6 +190,6 @@ nie trafi do nagrania i `verify-replay.sh` pokaże rozbieżność.
   Teraz miejsca zależne od stosu to: `workspaces/*.Dockerfile`, `templates/`, wzorce w `conductor/src/logs.ts`,
   `KEEP`/`IGNORED`, etykiety w `shell/src/arena/`, języki w `shell/src/replay/monaco.ts`.
 - **Diagnoza prób**: metryki per segment (czas aktywny/bezczynny, przeżywalność wpisanego kodu, pętle błędów),
-  porównanie z medianą i trendem, wykrywanie powtarzalnych fragmentów między próbami (kandydaci na snippety),
+  porównanie z medianą i trendem, wykrywanie powtarzalnych błędów i strat między próbami,
   raport „zostaw / popraw / wywal / ćwicz” z linkami do momentów w replayu.
 - **Start od splitu**: scramble do stanu z najlepszej próby w chwili danego splitu, żeby ćwiczyć jeden etap.
