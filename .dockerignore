@@ -3,5 +3,12 @@
 **/obj
 **/.angular
 **/dist
+**/TestResults
+**/StrykerOutput
+**/target
+**/__pycache__
+**/.venv
+**/*.db
+**/*.db-*
 data
 .git

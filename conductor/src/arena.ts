@@ -4,9 +4,10 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/p
 import { Judge } from './judge.ts';
 import { LogCollapser } from './logcollapse.ts';
 import { LogTail, type BuildStatus } from './logs.ts';
-import type { TaskDef } from './tasks.ts';
-import { resetWorkspace, restartDevServer, snapshotWorkspace, type WorkspacePaths } from './workspace.ts';
-import type { BlitzEvent, CheckState, Phase, SessionRecord, SessionSummary, Side } from './types.ts';
+import type { TaskDef, TestRun } from './tasks.ts';
+import { compileLogs, mainFiles, runFor, templateDir, type StackDef } from './stacks.ts';
+import { resetTestRuns, resetWorkspace, restartDevServer, snapshotWorkspace, writeRunConfig, type WorkspacePaths } from './workspace.ts';
+import type { BlitzEvent, CheckState, Phase, SessionRecord, SessionSummary, Side, StackChoice } from './types.ts';
 
 const SIDES: Side[] = ['backend', 'frontend'];
 const MAX_LOG_LINES = 20000; // dotnet watch rebuilds on every autosave: an hour-long session logs a lot
@@ -31,6 +32,8 @@ export interface EnvStatus {
 export interface ArenaState {
   phase: Phase;
   taskId: string | null;
+  /** Stack of each side: chosen at scramble, what the workspaces currently hold. */
+  stack: StackChoice;
   sessionId: string | null;
   startedAt: number | null;
   inspectionEndsAt: number | null;
@@ -66,6 +69,7 @@ async function probe(url: string, needOk = false): Promise<boolean> {
 export class Arena extends EventEmitter {
   private readonly cfg: ArenaConfig;
   private readonly tasks: Map<string, TaskDef>;
+  private readonly stacks: StackDef[];
   private readonly judge: Judge;
   private readonly tails: Record<Side, LogTail>;
   private state: Omit<ArenaState, 'serverNow'>;
@@ -100,14 +104,19 @@ export class Arena extends EventEmitter {
   /** Restart tokens from the last scramble: ready only once both dev servers restarted with them. */
   private expectedTokens: Partial<Record<Side, string>> = {};
 
-  constructor(cfg: ArenaConfig, tasks: TaskDef[]) {
+  constructor(cfg: ArenaConfig, tasks: TaskDef[], stacks: StackDef[]) {
     super();
     this.cfg = cfg;
     this.tasks = new Map(tasks.map((t) => [t.id, t]));
-    this.judge = new Judge({ api: cfg.api, app: cfg.app });
+    this.stacks = stacks;
+    this.judge = new Judge({ api: cfg.api, app: cfg.app, workspaces: cfg.paths.workspaces, runtime: cfg.paths.runtime });
     this.state = {
       phase: 'idle',
       taskId: tasks[0]?.id ?? null,
+      stack: {
+        backend: stacks.find((s) => s.side === 'backend')?.id ?? 'aspnet',
+        frontend: stacks.find((s) => s.side === 'frontend')?.id ?? 'angular',
+      },
       sessionId: null,
       startedAt: null,
       inspectionEndsAt: null,
@@ -148,8 +157,76 @@ export class Arena extends EventEmitter {
     );
   }
 
+  stack(side: Side, id = this.state.stack[side]): StackDef {
+    const s = this.stacks.find((x) => x.side === side && x.id === id);
+    if (!s) throw new Error(`Nieznany stos ${side}: ${id}`);
+    return s;
+  }
+
+  /** Why a stack cannot run a task (no template variant, no test runner), or null when it can. */
+  private unsupported(task: TaskDef, stack: StackDef): string | null {
+    const variant = task.templates[stack.side];
+    if (!stack.templates.includes(variant)) return `${stack.label} nie ma jeszcze szablonu „${variant}” dla zadania „${task.title}”`;
+    if (stack.side === 'backend' && task.tests && !stack.variants[variant]?.tests) return `${stack.label} nie ma jeszcze uruchamiania testów dla tego zadania`;
+    return null;
+  }
+
+  /** What a scramble would give: the task's template main files for the chosen stacks (task picker preview). */
+  async preview(taskId: string, choice: Partial<StackChoice>) {
+    const task = this.tasks.get(taskId);
+    if (!task) throw new Error(`Nieznane zadanie ${taskId}`);
+    const out: Record<Side, { path: string; content: string }[]> = { backend: [], frontend: [] };
+    for (const side of SIDES) {
+      const stack = this.stack(side, choice[side] ?? this.state.stack[side]);
+      if (!this.unsupported(task, stack)) out[side] = await mainFiles(stack, task.templates[side]);
+    }
+    return out;
+  }
+
+  /** Spec mutant of a task, keyed by test run: `key` = "<run>~<mutant id>" or "<run>~ref" (fresh state per key). */
+  private mutantApis = new Map<string, { api: ReturnType<NonNullable<TaskDef['mutants']>['create']>; used: number }>();
+
+  mutantRequest(taskId: string, key: string, method: string, path: string, body: unknown) {
+    const task = this.tasks.get(taskId);
+    if (!task?.mutants) return { status: 404, json: { error: 'no mutants for this task' } };
+    let entry = this.mutantApis.get(`${taskId}/${key}`);
+    if (!entry) {
+      const id = key.slice(key.indexOf('~') + 1);
+      if (id !== 'ref' && !task.mutants.list.some((x) => x.id === id)) return { status: 404, json: { error: 'unknown mutant' } };
+      entry = { api: task.mutants.create(id === 'ref' ? null : id), used: Date.now() };
+      this.mutantApis.set(`${taskId}/${key}`, entry);
+      // Forget runs older than 15 minutes.
+      const old = Date.now() - 15 * 60_000;
+      for (const [k, v] of this.mutantApis) if (v.used < old) this.mutantApis.delete(k);
+    }
+    entry.used = Date.now();
+    return entry.api(method, path, body);
+  }
+
+  stackList() {
+    return this.stacks.map((s) => ({ id: s.id, side: s.side, label: s.label, language: s.language, devServer: s.devServer, hints: s.hints ?? '' }));
+  }
+
+  /** The stack choice survives a conductor restart (the workspaces still hold that stack's code). */
+  private stackFile(): string {
+    return path.join(this.cfg.paths.runtime, 'control', 'stack.json');
+  }
+
+  private async restoreStack(): Promise<void> {
+    try {
+      const saved = JSON.parse(await readFile(this.stackFile(), 'utf8')) as Partial<StackChoice>;
+      for (const side of SIDES) {
+        const id = saved[side];
+        if (id && this.stacks.some((s) => s.side === side && s.id === id)) this.state.stack[side] = id;
+      }
+    } catch {
+      /* first start: defaults */
+    }
+    for (const side of SIDES) this.tails[side].setPatterns(compileLogs(this.stack(side)));
+  }
+
   start(): void {
-    void this.seedEmptyWorkspaces();
+    void this.restoreStack().then(() => this.seedEmptyWorkspaces());
     void this.closeOrphanedSessions();
     for (const s of SIDES) this.tails[s].start();
     setInterval(() => void this.probeEnv(), 2000);
@@ -178,7 +255,10 @@ export class Arena extends EventEmitter {
     for (const side of SIDES) {
       const files = await snapshotWorkspace(this.cfg.paths, side).catch(() => new Map());
       if (files.size > 0) continue;
-      await resetWorkspace(this.cfg.paths, side, task.templates[side]);
+      const stack = this.stack(side);
+      if (this.unsupported(task, stack)) continue;
+      await resetWorkspace(this.cfg.paths, side, templateDir(stack, task.templates[side]));
+      await writeRunConfig(this.cfg.paths, side, runFor(stack, task.templates[side]));
       await restartDevServer(this.cfg.paths, side);
     }
   }
@@ -190,7 +270,9 @@ export class Arena extends EventEmitter {
   taskList() {
     return [...this.tasks.values()].map((t) => ({
       id: t.id, title: t.title, summary: t.summary, difficulty: t.difficulty, inspectionSeconds: t.inspectionSeconds,
-      spec: t.spec, splits: t.splits.map((s) => ({ id: s.id, name: s.name, kind: s.kind, conditions: s.conditions ?? [] })),
+      spec: t.spec, notes: t.notes, splits: t.splits.map((s) => ({ id: s.id, name: s.name, kind: s.kind, conditions: s.conditions ?? [] })),
+      // Stacks that cannot run this task, with the reason (shown greyed out in the picker).
+      unsupported: Object.fromEntries(this.stacks.map((s) => [`${s.side}:${s.id}`, this.unsupported(t, s)]).filter(([, why]) => why)),
     }));
   }
 
@@ -206,12 +288,27 @@ export class Arena extends EventEmitter {
   // ---------- lifecycle ----------
 
   /** "Scramble": reset both workspaces to the task template and restart dev servers. */
-  async prepare(taskId: string): Promise<void> {
+  /** Throws when the task cannot be scrambled with these stacks; returns the full choice. */
+  checkPrepare(taskId: string, choice: Partial<StackChoice> = {}): StackChoice {
     const task = this.tasks.get(taskId);
-    if (!task) throw new Error(`Unknown task ${taskId}`);
+    if (!task) throw new Error(`Nieznane zadanie ${taskId}`);
+    const stack: StackChoice = { backend: choice.backend ?? this.state.stack.backend, frontend: choice.frontend ?? this.state.stack.frontend };
+    for (const side of SIDES) {
+      const why = this.unsupported(task, this.stack(side, stack[side]));
+      if (why) throw new Error(why);
+    }
+    return stack;
+  }
+
+  async prepare(taskId: string, choice: Partial<StackChoice> = {}): Promise<void> {
+    const stack = this.checkPrepare(taskId, choice);
+    const task = this.tasks.get(taskId)!;
     if (this.state.phase === 'running' || this.state.phase === 'inspecting') await this.finish('dnf');
     if (this.state.phase === 'preparing') throw new Error('Already preparing');
     this.clearSessionState(taskId);
+    this.state.stack = stack;
+    await mkdir(path.dirname(this.stackFile()), { recursive: true });
+    await writeFile(this.stackFile(), JSON.stringify(stack));
     // Forget the previous scramble's tokens first: the side reset second would otherwise still match its
     // old token (old server still running) and the arena turned "ready" halfway through the reset.
     this.expectedTokens = {};
@@ -221,12 +318,16 @@ export class Arena extends EventEmitter {
     for (const s of SIDES) this.queueExtCommand(s, 'closeAll');
     await new Promise((r) => setTimeout(r, 1800));
     this.setMessage('Przywracam szablony…');
+    await resetTestRuns(this.cfg.paths);
     for (const s of SIDES) {
-      await resetWorkspace(this.cfg.paths, s, task.templates[s]);
+      const def = this.stack(s);
+      await resetWorkspace(this.cfg.paths, s, templateDir(def, task.templates[s]));
+      await writeRunConfig(this.cfg.paths, s, runFor(def, task.templates[s]));
+      this.tails[s].setPatterns(compileLogs(def));
       this.expectedTokens[s] = await restartDevServer(this.cfg.paths, s);
     }
     for (const s of SIDES) this.state.env.build[s] = 'unknown';
-    this.setMessage('Czekam aż wystartują dotnet watch i ng serve…');
+    this.setMessage(`Czekam aż wystartują ${this.stack('backend').devServer} i ${this.stack('frontend').devServer}…`);
     // probeEnv() moves the phase to "ready" once both apps answer.
   }
 
@@ -259,6 +360,7 @@ export class Arena extends EventEmitter {
     this.session = {
       version: 1, id, taskId: task.id, taskTitle: task.title, startedAt: t0, endedAt: null, status: 'running', totalMs: null,
       splits: task.splits.map((s) => ({ id: s.id, name: s.name, kind: s.kind, at: null })),
+      stack: { ...this.state.stack },
       ...(actor === 'ai' ? { actor: 'ai' as const } : {}),
       events: [],
     };
@@ -371,7 +473,7 @@ export class Arena extends EventEmitter {
     const cycleStart = now;
     try {
       const session = this.session;
-      await this.judge.run(task.splits, kinds, (id) => this.setCurrent(id), (r) => {
+      await this.judge.run(task.splits, kinds, this.runContext(task), (id) => this.setCurrent(id), (r) => {
         if (this.session === session && this.state.phase === 'running') this.applyResults([r], cycleStart);
       });
       if (uiDue) this.lastUiRun = Date.now();
@@ -381,6 +483,13 @@ export class Arena extends EventEmitter {
       this.judging = false;
       this.setCurrent(null);
     }
+  }
+
+  private runContext(task: TaskDef) {
+    const testing = this.stack('backend').variants[task.templates.backend]?.tests;
+    const tests: TestRun | undefined = task.tests && testing && task.mutants
+      ? { ...task.tests, task: task.id, testing, mutants: task.mutants.list } : undefined;
+    return { sessionStartedAt: this.session?.startedAt ?? 0, tests };
   }
 
   private setCurrent(id: string | null): void {
@@ -404,7 +513,7 @@ export class Arena extends EventEmitter {
       this.judging = true;
       const cycleStart = Date.now();
       this.record({ t: cycleStart, src: 'shell', type: 'recheck', ids: splits.map((s) => s.id) });
-      return await this.judge.run(splits, ['api', 'ui'], (id) => this.setCurrent(id), (r) => {
+      return await this.judge.run(splits, ['api', 'ui'], this.runContext(task), (id) => this.setCurrent(id), (r) => {
         if (this.session === session && this.state.phase === 'running') this.applyResults([r], cycleStart);
       });
     } finally {

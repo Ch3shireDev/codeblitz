@@ -1,0 +1,33 @@
+{
+  "id": "angular",
+  "order": 1,
+  "label": "Angular",
+  "language": "TypeScript",
+  "devServer": "ng serve",
+  "run": {
+    "cmd": "ng serve --poll 400",
+    "ready": "angular.json"
+  },
+  "main": [
+    "src/app/app.ts",
+    "src/app/app.html"
+  ],
+  "logs": {
+    "error": [
+      "\\[ERROR\\]",
+      "✘",
+      "/Application bundle generation failed/i",
+      "/error TS\\d+/i",
+      "NG\\d{4}:",
+      "/ENOSPC|EMFILE|inotify/i",
+      "/Port \\d+ is already in use/i"
+    ],
+    "ok": [
+      "/Application bundle generation complete/i",
+      "/Page reload sent/i",
+      "/Component update sent/i",
+      "/Local:\\s+http/i"
+    ]
+  },
+  "hints": "**Angular 22**, `ng serve` na porcie 4200. Dev server ma proxy: `/api/...` trafia do backendu, więc wystarczą `HttpClient` i względne ścieżki. Pamiętaj o `provideHttpClient()` w `app.config.ts`. W `node_modules` jest też `bootstrap@5`."
+}

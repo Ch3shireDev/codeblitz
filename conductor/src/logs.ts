@@ -1,23 +1,13 @@
 import { open, stat } from 'node:fs/promises';
+import type { CompiledLogPatterns } from './stacks.ts';
 import type { Side } from './types.ts';
 
 // eslint-disable-next-line no-control-regex
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007]*\u0007/g;
 
-// Backend "Unhandled exception." only at line start: that is the process crashing. ASP.NET's per-request
-// "An unhandled exception has occurred while executing the request." is not a build error (it marked the
-// build red for minutes on 2026-12-18, every time the judge sent invalid JSON).
-const PATTERNS: Record<Side, { error: RegExp[]; ok: RegExp[] }> = {
-  backend: {
-    error: [/\berror (CS|MSB|NU|ASP)\d+/i, /Build FAILED/i, /build failed/i, /^Unhandled exception\./,  /dotnet watch ❌/, /inotify/i, /address already in use/i],
-    ok: [/Now listening on/i, /Application started/i, /Hot reload (of changes )?succeeded/i, /Build succeeded/i, /changes applied/i],
-  },
-  frontend: {
-    error: [/\[ERROR\]/, /✘/, /Application bundle generation failed/i, /error TS\d+/i, /NG\d{4}:/, /ENOSPC|EMFILE|inotify/i, /Port \d+ is already in use/i],
-    ok: [/Application bundle generation complete/i, /Page reload sent/i, /Component update sent/i, /Local:\s+http/i],
-  },
-};
-
+// What a log line means depends on the stack: patterns come from stacks/<side>/<id>/stack.json (`logs`).
+// E.g. ASP.NET: "Unhandled exception." only at line start is a crash; the per-request "An unhandled exception has
+// occurred while executing the request." is not a build error (it marked the build red for minutes on 2026-12-18).
 export type BuildStatus = 'ok' | 'error' | 'unknown';
 
 /**
@@ -36,12 +26,18 @@ export class LogTail {
   private readonly file: string;
   private readonly onLine: (line: string) => void;
   private readonly onStatus: (status: BuildStatus, errors: string[]) => void;
+  private patterns: CompiledLogPatterns = { error: [], ok: [] };
 
   constructor(side: Side, file: string, onLine: (line: string) => void, onStatus: (status: BuildStatus, errors: string[]) => void) {
     this.side = side;
     this.file = file;
     this.onLine = onLine;
     this.onStatus = onStatus;
+  }
+
+  /** Switches to another stack's patterns (set before the dev server restarts with that stack). */
+  setPatterns(patterns: CompiledLogPatterns): void {
+    this.patterns = patterns;
   }
 
   start(): void {
@@ -82,7 +78,7 @@ export class LogTail {
   private handle(line: string): void {
     if (!line.trim()) return;
     this.onLine(line);
-    const p = PATTERNS[this.side];
+    const p = this.patterns;
     if (line.startsWith('### codeblitz:')) {
       this.handleMarker(line);
     } else if (p.error.some((r) => r.test(line))) {

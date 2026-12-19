@@ -1,0 +1,12 @@
+{
+  "id": "todo",
+  "order": 2,
+  "title": "Lista zadań (TODO) w SQLite",
+  "summary": "API + SQLite + widok: zadania do zrobienia, odhaczanie, licznik i czyszczenie zrobionych.",
+  "difficulty": "łatwe+",
+  "inspectionSeconds": 20,
+  "templates": {
+    "backend": "default",
+    "frontend": "default"
+  }
+}

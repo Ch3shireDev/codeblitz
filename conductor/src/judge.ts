@@ -1,5 +1,6 @@
 import { chromium, type Browser } from 'playwright';
-import type { CheckContext, SplitDef } from './tasks.ts';
+import path from 'node:path';
+import type { CheckContext, SplitDef, TestRun } from './tasks.ts';
 import type { CheckState } from './types.ts';
 
 const HTTP_TIMEOUT = 4000;
@@ -40,6 +41,14 @@ function uid(prefix = 'Blitz') {
 export interface JudgeConfig {
   api: string;
   app: string;
+  workspaces: string;
+  runtime: string;
+}
+
+/** Per-run context that depends on the attempt, not on the judge. */
+export interface RunContext {
+  sessionStartedAt: number;
+  tests?: TestRun;
 }
 
 /** Runs a task's checks against the participant's running apps. */
@@ -62,7 +71,7 @@ export class Judge {
    * `onStart` is told which split is being checked right now (shown live in the arena); `onResult` gets each
    * result as soon as its check (and cleanup) is done, so a stage turns green without waiting for the cycle.
    */
-  async run(splits: SplitDef[], kinds: Array<'api' | 'ui'>, onStart?: (id: string) => void,
+  async run(splits: SplitDef[], kinds: Array<'api' | 'ui'>, run: RunContext, onStart?: (id: string) => void,
     onResult?: (r: CheckState) => void): Promise<CheckState[]> {
     const results: CheckState[] = [];
     for (const split of splits.filter((s) => kinds.includes(s.kind))) {
@@ -85,9 +94,14 @@ export class Judge {
           uid,
           http,
           cleanup: (fn) => cleanups.push(fn),
+          workspaceDir: (side) => path.join(this.cfg.workspaces, side),
+          runtimeDir: this.cfg.runtime,
+          sessionStartedAt: run.sessionStartedAt,
+          tests: run.tests,
         };
-        await split.run(ctx);
-        results.push({ id: split.id, name: split.name, kind: split.kind, ok: true, startedAt, checkedAt: Date.now() });
+        const outcome = await split.run(ctx);
+        const at = outcome && typeof outcome.at === 'number' ? outcome.at : Date.now();
+        results.push({ id: split.id, name: split.name, kind: split.kind, ok: true, startedAt, checkedAt: at });
       } catch (e) {
         results.push({ id: split.id, name: split.name, kind: split.kind, ok: false, message: cleanMessage(e), startedAt, checkedAt: Date.now() });
       } finally {

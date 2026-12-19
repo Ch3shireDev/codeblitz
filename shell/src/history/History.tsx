@@ -1,16 +1,25 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import { averageOf, fmtDate, fmtTime } from '../format';
-import type { SessionSummary } from '../types';
+import type { SessionSummary, StackInfo } from '../types';
+import { stackKey, stackLabel, stackOf } from '../stacks';
 
 export function History() {
   const [sessions, setSessions] = useState<SessionSummary[] | null>(null);
+  const [stacks, setStacks] = useState<StackInfo[]>([]);
   const reload = () => api.sessions().then(setSessions).catch(() => setSessions([]));
-  useEffect(() => { void reload(); }, []);
+  useEffect(() => {
+    void reload();
+    api.stacks().then(setStacks).catch(() => {});
+  }, []);
 
+  // Records are per task AND stack: ASP.NET + Angular and Go + React are different races.
   const byTask = useMemo(() => {
     const m = new Map<string, SessionSummary[]>();
-    for (const s of sessions ?? []) m.set(s.taskId, [...(m.get(s.taskId) ?? []), s]);
+    for (const s of sessions ?? []) {
+      const key = `${s.taskId}|${stackKey(stackOf(s))}`;
+      m.set(key, [...(m.get(key) ?? []), s]);
+    }
     return [...m.entries()];
   }, [sessions]);
 
@@ -32,12 +41,12 @@ export function History() {
 
   return (
     <div className="history">
-      {byTask.map(([taskId, list]) => <TaskHistory key={taskId} list={list} onDownload={download} onDelete={remove} />)}
+      {byTask.map(([key, list]) => <TaskHistory key={key} list={list} stack={stackLabel(stacks, stackOf(list[0]))} onDownload={download} onDelete={remove} />)}
     </div>
   );
 }
 
-function TaskHistory({ list, onDownload, onDelete }: { list: SessionSummary[]; onDownload: (id: string) => void; onDelete: (id: string) => void }) {
+function TaskHistory({ list, stack, onDownload, onDelete }: { list: SessionSummary[]; stack: string; onDownload: (id: string) => void; onDelete: (id: string) => void }) {
   const finished = list.filter((s) => s.status !== 'running');
   const times = finished.map((s) => (s.status === 'solved' ? s.totalMs : null));
   const solved = finished.filter((s) => s.status === 'solved');
@@ -62,7 +71,7 @@ function TaskHistory({ list, onDownload, onDelete }: { list: SessionSummary[]; o
 
   return (
     <section className="task-history">
-      <h2>{list[0].taskTitle}</h2>
+      <h2>{list[0].taskTitle} <span className="muted stack-label">{stack}</span></h2>
       <div className="stats">
         <Stat label="PB" value={fmtTime(pb?.totalMs ?? null)} />
         <Stat label="ao5" value={avg(ao5)} />

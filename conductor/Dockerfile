@@ -15,7 +15,7 @@ RUN npm ci --omit=dev --no-audit --no-fund \
  && rm -rf /var/lib/apt/lists/*
 COPY conductor/src ./src
 COPY tasks /app/tasks
-COPY templates /app/templates
+COPY stacks /app/stacks
 COPY --from=shell /shell/dist ./public
 RUN mkdir -p /ws/backend /ws/frontend /runtime/logs /runtime/control /data \
  && chown -R node:node /ws /runtime /data
@@ -25,7 +25,7 @@ ENV PORT=8080 \
     RUNTIME_DIR=/runtime \
     DATA_DIR=/data \
     TASKS_DIR=/app/tasks \
-    TEMPLATES_DIR=/app/templates \
+    STACKS_DIR=/app/stacks \
     PUBLIC_DIR=/app/conductor/public \
     SNIPPETS_DIR=/snippets
 EXPOSE 8080

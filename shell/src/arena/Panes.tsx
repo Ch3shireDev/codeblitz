@@ -4,12 +4,15 @@ import { Snippets } from './Snippets';
 import { RecheckButton } from './RecheckButton';
 import { buildBlock } from './buildBlock';
 import { fmtTime } from '../format';
-import type { ArenaState, TaskInfo } from '../types';
+import type { ArenaState, TaskInfo, StackInfo } from '../types';
 
 const KEY = 'codeblitz.panes';
 
 /** Three resizable columns: backend IDE | frontend IDE | preview + task/judge drawer. */
-export function Panes({ urls, state, task }: { urls: { backend: string; frontend: string; app: string }; state: ArenaState; task?: TaskInfo }) {
+export function Panes({ urls, state, task, spec, live }: {
+  urls: { backend: string; frontend: string; app: string }; state: ArenaState; task?: TaskInfo; spec: string;
+  live: { backend: StackInfo; frontend: StackInfo };
+}) {
   const [cols, setCols] = useState<number[]>(() => {
     try {
       const v = JSON.parse(localStorage.getItem(KEY) ?? '');
@@ -49,15 +52,15 @@ export function Panes({ urls, state, task }: { urls: { backend: string; frontend
   const template = `${cols[0]}fr 6px ${cols[1]}fr 6px ${cols[2]}fr`;
   return (
     <div className={`panes ${dragging !== null ? 'dragging' : ''}`} ref={ref} style={{ gridTemplateColumns: template }}>
-      <Pane title="Backend · ASP.NET" badge={state.env.build.backend}>
+      <Pane title={`Backend · ${live.backend.label}`} badge={state.env.build.backend}>
         <iframe data-pane="backend" src={urls.backend} title="VS Code backend" />
       </Pane>
       <div className="gutter" onPointerDown={() => setDragging(0)} />
-      <Pane title="Frontend · Angular" badge={state.env.build.frontend}>
+      <Pane title={`Frontend · ${live.frontend.label}`} badge={state.env.build.frontend}>
         <iframe data-pane="frontend" src={urls.frontend} title="VS Code frontend" />
       </Pane>
       <div className="gutter" onPointerDown={() => setDragging(1)} />
-      <RightColumn url={urls.app} state={state} task={task} />
+      <RightColumn url={urls.app} state={state} task={task} spec={spec} frontend={live.frontend} />
     </div>
   );
 }
@@ -74,11 +77,11 @@ function Pane({ title, badge, children }: { title: string; badge?: string; child
   );
 }
 
-function RightColumn({ url, state, task }: { url: string; state: ArenaState; task?: TaskInfo }) {
+function RightColumn({ url, state, task, spec, frontend }: { url: string; state: ArenaState; task?: TaskInfo; spec: string; frontend: StackInfo }) {
   const [reloadKey, setReloadKey] = useState(0);
   const [tab, setTab] = useState<'spec' | 'judge' | 'snippets'>('spec');
   const [split, setSplit] = useState(58);
-  const specHtml = useMemo(() => (task ? marked.parse(task.spec, { async: false }) as string : ''), [task]);
+  const specHtml = useMemo(() => marked.parse(spec, { async: false }) as string, [spec]);
   const failing = state.checks.filter((c) => c.ok === false).length;
   // Reload the preview when the dev server comes back (after a scramble or a crash).
   useEffect(() => {
@@ -100,7 +103,7 @@ function RightColumn({ url, state, task }: { url: string; state: ArenaState; tas
           ) : (
             <div className="preview-down">
               <div className="spinner" />
-              <p>Aplikacja Angular nie odpowiada.<br /><span className="muted">Podgląd wróci sam, gdy <code>ng serve</code> wystartuje.</span></p>
+              <p>Aplikacja {frontend.label} nie odpowiada.<br /><span className="muted">Podgląd wróci sam, gdy <code>{frontend.devServer}</code> wystartuje.</span></p>
             </div>
           )}
         </div>

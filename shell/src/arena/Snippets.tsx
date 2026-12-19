@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import type { SnippetInfo } from '../types';
 
-const SCOPE_LABEL: Record<string, string> = { csharp: 'C#', typescript: 'TS', html: 'HTML' };
+const SCOPE_LABEL: Record<string, string> = {
+  csharp: 'C#', typescript: 'TS', typescriptreact: 'TSX', javascript: 'JS', html: 'HTML', python: 'Python', go: 'Go', java: 'Java',
+};
 
 /** Cheat sheet of the VS Code snippets mounted from ./snippets (reloaded on every open). */
 export function Snippets() {

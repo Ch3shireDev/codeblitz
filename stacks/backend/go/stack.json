@@ -1,0 +1,50 @@
+{
+  "id": "go",
+  "order": 3,
+  "label": "Go",
+  "language": "Go",
+  "devServer": "go run (cb-watch)",
+  "run": {
+    "cmd": "cb-watch --ext go,mod,sum -- go run .",
+    "ready": "go.mod"
+  },
+  "main": [
+    "main.go"
+  ],
+  "logs": {
+    "error": [
+      "^\\S+\\.go:\\d+:\\d+: ",
+      "^panic: ",
+      "/\\[cb-watch\\] process exited with code [1-9]/",
+      "/address already in use/i",
+      "^go: .*(cannot|no required module|missing go.sum|errors parsing)"
+    ],
+    "ok": [
+      "/listening on/i"
+    ]
+  },
+  "hints": "**Go 1.27**, `net/http` z routingiem po metodzie (`mux.HandleFunc(\"GET /api/x/{id}\", …)`, `r.PathValue(\"id\")`), na porcie 5000. Po każdym zapisie `cb-watch` restartuje `go run .`. SQLite bez cgo: `modernc.org/sqlite` jest w cache modułów (`go get modernc.org/sqlite`, sterownik `\"sqlite\"` dla `database/sql`). Pola JSON w camelCase przez tagi (`json:\"firstName\"`).",
+  "variants": {
+    "invoices": {
+      "main": [
+        "main.go",
+        "api_test.go"
+      ],
+      "tests": {
+        "build": "go build -cover -o {out}/app . && go test -c -o {out}/tests.bin .",
+        "serve": "mkdir -p {out}/gocov && GOCOVERDIR={out}/gocov {out}/app",
+        "coverageReport": "go tool covdata textfmt -i {out}/gocov -o {out}/cover.txt",
+        "coverage": {
+          "format": "gocover",
+          "file": "{out}/cover.txt",
+          "exclude": "_test\\.go$"
+        },
+        "test": "go tool test2json -t {out}/tests.bin -test.v=test2json",
+        "results": {
+          "format": "gojson"
+        },
+        "quick": "{out}/tests.bin"
+      }
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import { sameStack, stackOf } from '../stacks';
 import type { BlitzEvent, SessionRecord, SessionSummary, Side } from '../types';
 
 export interface Gap { from: number; to: number }
@@ -134,7 +135,7 @@ export function analyze(rec: SessionRecord, events: BlitzEvent[], duration: numb
   };
   const best = new Map<string, number>();
   for (const o of others) {
-    if (o.id === rec.id || o.taskId !== rec.taskId) continue;
+    if (o.id === rec.id || o.taskId !== rec.taskId || !sameStack(o, stackOf(rec))) continue;
     for (const [id, v] of segOf(o.splits)) best.set(id, Math.min(best.get(id) ?? Infinity, v));
   }
   const mySeg = segOf(rec.splits);

@@ -9,8 +9,8 @@ Opis dla użytkownika jest w [README.md](README.md).
 ```
 przeglądarka ── :8080 conductor (Node 24, Express, SSE, Playwright) ── serwuje shell (React)
      │                 │  reset/restart przez wolumeny       ▲ POST /api/events
-     ├─ :8081 backend  (code-server + .NET SDK, dotnet watch :5000) ─┤ rozszerzenie recorder
-     ├─ :8082 frontend (code-server + Node, ng serve :4200) ─────────┘
+     ├─ :8081 backend  (code-server + .NET/Python/Go/Java/Node, API :5000) ─┤ rozszerzenie recorder
+     ├─ :8082 frontend (code-server + Node, Angular/React :4200) ───────────┘
      └─ :4200 podgląd (iframe)
 ```
 
@@ -21,13 +21,20 @@ przeglądarka ── :8080 conductor (Node 24, Express, SSE, Playwright) ── 
 - **extension/**: recorder. Czysty CommonJS, bez builda, pakowany do `.vsix` w Dockerfile'ach.
 - **shell/**: React + Vite. Arena, Historia, Replay (Monaco ładowany leniwie). Bez conductora przechodzi w tryb
   przeglądarki replayów (GitHub Pages).
-- **tasks/<id>/**: `task.json`, `spec.md`, `checks.ts` (eksport `splits`). **templates/**: stan po scramble.
+- **stacks/<side>/<stos>/**: wymienne stosy ([stacks.ts](conductor/src/stacks.ts)): `stack.json` (etykieta, polecenie
+  startu, plik gotowości, wzorce logów, podpowiedzi do specu, warianty z runnerem testów) i `templates/<wariant>/`
+  (stan po scramble). Backend: `aspnet`, `python` (FastAPI), `go`, `java` (Spring Boot), `node` (Express);
+  frontend: `angular`, `react` (Vite).
+- **tasks/<id>/**: `task.json` (m.in. `templates.backend|frontend` = nazwa wariantu szablonu), `spec.md`,
+  `notes/<stos>.md` (dopiski do specu dla danego stosu), `checks.ts` (eksport `splits`).
+  Wspólne pomocniki sędziego w `tasks/_lib/` (`common.ts`, `sqlite.ts`, `tests.ts`); katalog bez `task.json` nie jest zadaniem.
+  Kolejność zadań w arenie: pole `order` w `task.json` (1 osoby, 2 TODO, 3 faktury).
 
 ## Polecenia
 
 ```bash
 docker compose up -d --build                 # całość; potem http://localhost:8080
-docker compose up -d --build conductor       # po zmianach w conductor/, shell/, tasks/, templates/
+docker compose up -d --build conductor       # po zmianach w conductor/, shell/, tasks/, stacks/ (szablony)
 docker compose up -d --build backend frontend  # po zmianach w workspaces/ lub extension/
 docker compose logs -f conductor
 docker compose exec backend tail -f /runtime/logs/backend.log    # dotnet watch
@@ -80,8 +87,10 @@ Lokalnie nie ma `dotnet` ani Angular CLI. Wszystko, co ich wymaga, uruchamiaj w 
   Test dwóch okien: arena w dwóch kartach, plik otwarty w obu, pisanie w jednej → `verify-replay.sh` = 0 rozbieżności.
 - Przywracając pliki do workspace, nie zachowuj starych dat modyfikacji (`tar` to robi): MSBuild uzna build za
   aktualny, a `dotnet watch` z pollingiem zmiany nie zauważy. Po takim przywróceniu zrób `touch` plików.
-- Wzorce pomijanych ścieżek (`node_modules`, `bin`, `obj`, `.angular`, …) są w trzech miejscach:
-  `extension/extension.js`, `conductor/src/workspace.ts` (`IGNORED` + `KEEP`), `.dockerignore`. Trzymaj je zgodne.
+- Wzorce pomijanych ścieżek (`node_modules`, `bin`, `obj`, `.angular`, `TestResults`, `target`, `__pycache__`, pliki `*.db`)
+  są w czterech miejscach: `extension/extension.js`, `conductor/src/workspace.ts` (`IGNORED` + `KEEP`), `.dockerignore`,
+  `workspaces/common/testrun.mjs` (`SKIP`). Trzymaj je zgodne. Bazy SQLite są binarne i zmieniają się przy każdym
+  żądaniu: nie nagrywaj ich i nie snapshotuj.
 
 ### Obrazy workspace
 - **Gotowość po scramble** wymaga tokenu: conductor zapisuje token do `/runtime/control/<side>.restart`,
@@ -122,9 +131,51 @@ Lokalnie nie ma `dotnet` ani Angular CLI. Wszystko, co ich wymaga, uruchamiaj w 
 - Logi: powtarzające się bloki ze stosem (`   at …`) zwija [logcollapse.ts](conductor/src/logcollapse.ts) (pierwsze
   2 w całości, potem 1 linia z licznikiem). Sędzia co cykl wywołuje te same wyjątki i zjadały limit 20 tys. linii.
 
+### Wymienne stosy
+- Sędzia nie zależy od stosu (HTTP, Playwright po `data-testid`, pliki SQLite), więc nowy stos to tylko
+  `stacks/<side>/<id>/` + narzędzia w obrazie. **Jeden obraz poliglota na stronę**: zmiana stosu to inny szablon i inne
+  polecenie startu (`/runtime/control/<side>.cmd|.ready`, pisane przy każdym scramble'u), bez podmiany kontenera.
+- Zadanie jest dostępne dla stosu, gdy ten ma szablon wariantu z `task.json` (`templates`), a przy zadaniu z `tests`
+  także runner testów w `variants.<wariant>.tests`. Arena wyszarza resztę (`unsupported` w `/api/tasks`).
+- Spec ma być neutralny; to, co zależy od stosu, idzie do `hints` w `stack.json` albo do `tasks/<id>/notes/<stos>.md`.
+  Shell skleja je w sekcję „Twój stos” (`shell/src/stacks.ts`).
+- Wzorce logów są w `stack.json` (`"/regex/flagi"`): błędy wyjątków w żądaniach nie mogą czerwienić builda (patrz ASP.NET).
+  Stos bez własnego watchera z pollingiem używa `cb-watch` ([cb-watch.mjs](workspaces/common/cb-watch.mjs)): restart
+  albo polecenie po zmianie (`--on-change`, np. `mvn compile` + Spring DevTools); jego linie `[cb-watch] …` też są wzorcami.
+- Sesja zapisuje `stack`; stare pliki bez niego to ASP.NET + Angular. PB, Historia i „najlepsze segmenty” są per
+  zadanie + stos. Wybór stosu przetrwa restart conductora (`/runtime/control/stack.json`).
+- Pliki gotowości (`ready`) i komunikaty `ok` muszą wystąpić w szablonie: faza `ready` czeka na status `ok` z logów.
+
 ### Zadania i sędzia
 - Sędzia ma być niezależny od stosu: API przez HTTP na `:5000`, UI przez Playwright na `:4200`,
   elementy wyłącznie po `data-testid`. Nie sprawdzaj nazw plików, klas ani bibliotek.
+  **Wyjątek**: gdy biblioteka jest wymaganiem zadania (Bootstrap 5 w fakturach), sędzia sprawdza ją po jej
+  publicznym kontrakcie (zmienne `--bs-*`, klasy `btn`/`form-control`/`table`) przez `tasks/_lib/common.ts`.
+- „Dane są w SQLite”: `tasks/_lib/sqlite.ts` szuka w katalogu backendu plików z nagłówkiem SQLite (dowolna nazwa
+  i miejsce) i wartości testowych w ich tabelach (`node:sqlite`, tylko odczyt). Nie zakładaj nazw tabel ani kolumn.
+- **Polecenie startu** zależy od stosu i wariantu szablonu (`stack.json` → `run`, `variants.<wariant>.run`). Conductor
+  zapisuje je do `/runtime/control/<side>.cmd|.ready` **przed** tokenem restartu, a `supervise.sh` czyta je przy każdym starcie.
+- **Etap testów jest niezależny od stosu** (`tasks/_lib/tests.ts` + `workspaces/common/testrun.mjs` w kontenerze backendu).
+  Testy uczestnika to testy czarnej skrzynki przez HTTP na `API_URL`. Sędzia liczy hash źródeł backendu, po 3 s bez zmian
+  zapisuje żądanie do `/runtime/control/tests.request`, a runner na **kopii** workspace'u (`/workspace/.codeblitz-tests`,
+  pod `/workspace`, żeby Node widział `/workspace/node_modules`; budowanie obok dev servera w tych samych katalogach psuje oba):
+  1. `build`, 2. `serve` = API uczestnika z pomiarem pokrycia na porcie 5055 (`PORT`, `ASPNETCORE_URLS`), 3. `test` z
+  `API_URL` na ten port, 4. SIGTERM, `coverageReport`, odczyt Cobertura / JaCoCo / textfmt Go, 5. `quick` na wzorcowe API
+  i na każdego **mutanta specyfikacji** (`tasks/<id>/mutants.ts`: `createApi(id)` z jednym błędem; conductor serwuje je pod
+  `/mutants/<task>/<run>~<id>`, runner wystawia każdy na własnym porcie 6100+, bo ścieżka w `API_URL` psuła testy z wiodącym
+  `/`). Testy muszą przejść na wzorcu (inaczej sprawdzają coś spoza specu) i wykryć ≥ próg mutantów (wynik `quick` ≠ 0).
+  Przepisy per stos: `variants.<wariant>.tests` w `stack.json` (`{out}`, `{port}`). Pułapki: serwer musi zapisać pokrycie
+  przy SIGTERM (uvicorn ponawia sygnał, więc `sigterm = true` w coverage.py; Go i Node: czyste wyjście w szablonie;
+  `dotnet-coverage` i JaCoCo radzą sobie same), Surefire ignoruje `-Dsurefire.reportsDirectory`, `node --test katalog/`
+  bierze katalog za plik (podaj wzorzec), Maven offline potrzebuje dostawcy JUnit z rozgrzewki w obrazie.
+  Wynik w `/runtime/tests/result.json`, log w `/runtime/logs/tests.log`; nowe żądanie przerywa trwający przebieg.
+  Czas etapu = chwila, w której kod osiągnął testowany stan (`codeAt`), nie koniec przebiegu (5–30 s).
+  Scramble czyści `/runtime/tests` (wynik jest dopasowany po hashu, stary mógłby zaliczyć).
+  `run()` splitu może zwrócić `{ at }`, żeby nadpisać czas zaliczenia. Runner kopiuje raport pokrycia (ze
+  ścieżkami żywego workspace'u) do `TestResults/` dla Coverage Gutters.
+- Testy w VS Code: CodeLens OmniSharpa. **Nie instaluj KIDE Test Explorer**: ciągnie `kide.kide-csharp`, drugi
+  serwer C#, który gryzie się z OmniSharpem; „C# Dev Tools” (jakubkozera) pobiera własny serwer i doinstalowuje
+  inne rozszerzenia.
 - Komunikat wyjątku w `run()` widzi użytkownik w zakładce Sędzia i w analizie. Pisz go po polsku,
   konkretnie (czego brakuje, co było zamiast).
 - Testy tworzą własne dane (`ctx.uid()`) i sprzątają przez `ctx.cleanup()`. Angular aktualizuje DOM
@@ -142,6 +193,8 @@ Lokalnie nie ma `dotnet` ani Angular CLI. Wszystko, co ich wymaga, uruchamiaj w 
   i żadnych zaleceń w analizach typu „zrób na to snippet”. Arena ćwiczy umiejętność, a nie wynik jednego zadania.
   Dozwolony jest tylko ogólny boilerplate języka lub frameworka (poziom `html:5`, `ctor`). Straty z prób (kolejność,
   odwrócone warunki, brakujące atrybuty) to nawyki do ćwiczenia, nie do automatyzacji.
+- To samo dotyczy `spec.md`: opisuje wymagania (tabela `data-testid`, struktura DOM w jednej linii), a nie daje
+  kodu rozwiązania (gotowego szablonu, komponentu, endpointów) do skopiowania.
 
 ### UI
 - Teksty w interfejsie i w `spec.md` po polsku; identyfikatory, kod i komentarze po angielsku.
@@ -156,6 +209,11 @@ Lokalnie nie ma `dotnet` ani Angular CLI. Wszystko, co ich wymaga, uruchamiaj w 
   Przy czerwonym buildzie zamiast mylącego błędu testu („Brak pola…”) pokazują „⚠ błąd kompilacji …”
   ([buildBlock.ts](shell/src/arena/buildBlock.ts): API zależy od backendu, UI od frontendu i backendu).
 - Arena zostaje zamontowana (ukryta) na innych zakładkach (`App.tsx`), żeby VS Code się nie przeładowywał.
+- Arena zaczyna od **ekranu wyboru** ([Picker.tsx](shell/src/arena/Picker.tsx)): zadanie, stosy, pełny spec z sekcją
+  „Twój stos” i główne pliki szablonów (`main` w `stack.json`, `GET /api/preview`). Ramki VS Code montują się dopiero
+  po zatwierdzeniu wyboru (albo od razu, gdy próba już trwa): otwarcie strony nie czeka na code-server.
+  Do testów przez API wybór w przeglądarce jest zbędny: `POST /api/session/prepare` z `stack` montuje ramki sam
+  (faza `preparing`), ale recorder łączy się dopiero, gdy karta z areną jest otwarta.
 - Iframe'y z VS Code przeładowują się kilka sekund i tracą stan: nie zmieniaj ich `src` ani `key` przy re-renderze.
 
 ## Weryfikacja zmian
@@ -184,11 +242,9 @@ nie trafi do nagrania i `verify-replay.sh` pokaże rozbieżność.
 
 ## Kierunki rozwoju
 
-- **Stosy do wyboru** (`stacks/<nazwa>/` z Dockerfile'ami, szablonami i `stack.json`: etykiety, wzorce logów,
-  pomijane katalogi, polecenie uruchomienia). Sesja zapisuje stos, PB liczone per zadanie + stos.
-  Kandydaci: Java (Spring Boot + DevTools albo Quarkus dev) + React/Vite, Node + React.
-  Teraz miejsca zależne od stosu to: `workspaces/*.Dockerfile`, `templates/`, wzorce w `conductor/src/logs.ts`,
-  `KEEP`/`IGNORED`, etykiety w `shell/src/arena/`, języki w `shell/src/replay/monaco.ts`.
+- **Zadania 4–13 i pomysły 14–28** (kolejki SQLite → RabbitMQ, Redis, auth, SignalR, Postgres, outbox, odporność, duże pliki,
+  finał pod obciążeniem) i potrzebna do nich infrastruktura: [docs/challenges.md](docs/challenges.md).
+
 - **Diagnoza prób**: metryki per segment (czas aktywny/bezczynny, przeżywalność wpisanego kodu, pętle błędów),
   porównanie z medianą i trendem, wykrywanie powtarzalnych błędów i strat między próbami,
   raport „zostaw / popraw / wywal / ćwicz” z linkami do momentów w replayu.

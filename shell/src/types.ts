@@ -1,5 +1,11 @@
 // Mirrors conductor/src/types.ts — the session file format is the contract between them.
 export type Side = 'backend' | 'frontend';
+/** Stack id per side (stacks/<side>/<id>). Sessions without it were ASP.NET + Angular. */
+export interface StackChoice {
+  backend: string;
+  frontend: string;
+}
+
 export type Phase = 'idle' | 'preparing' | 'ready' | 'inspecting' | 'running' | 'finished';
 
 export interface BlitzEvent {
@@ -38,6 +44,8 @@ export interface SessionSummary {
   splits: SplitResult[];
   actor?: 'human' | 'ai';
   eventCount?: number;
+  /** Missing in sessions from before exchangeable stacks: those are ASP.NET + Angular. */
+  stack?: StackChoice;
 }
 
 export interface SessionRecord extends SessionSummary {
@@ -51,12 +59,26 @@ export interface TaskInfo {
   difficulty?: string;
   inspectionSeconds: number;
   spec: string;
+  /** Stack-specific additions to the spec (tasks/<id>/notes/<stack>.md), keyed by stack id. */
+  notes: Record<string, string>;
+  /** "side:stack" → why that stack cannot run this task (missing template or test runner). */
+  unsupported: Record<string, string>;
   splits: { id: string; name: string; kind: 'api' | 'ui'; conditions?: string[] }[];
+}
+
+export interface StackInfo {
+  id: string;
+  side: Side;
+  label: string;
+  language: string;
+  devServer: string;
+  hints: string;
 }
 
 export interface ArenaState {
   phase: Phase;
   taskId: string | null;
+  stack: StackChoice;
   sessionId: string | null;
   startedAt: number | null;
   inspectionEndsAt: number | null;

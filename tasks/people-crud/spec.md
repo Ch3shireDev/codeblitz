@@ -1,7 +1,6 @@
 # Lista osób — CRUD
 
-Zbuduj najprostszy pełny CRUD dla osób: API w ASP.NET i widok w Angularze.
-Zegar zatrzymuje się sam w chwili zaliczenia ostatniego etapu (każdy etap zaliczony co najmniej raz).
+Zbuduj najprostszy pełny CRUD dla osób: API i widok w przeglądarce.
 
 ## Model
 
@@ -12,8 +11,7 @@ Zegar zatrzymuje się sam w chwili zaliczenia ostatniego etapu (każdy etap zali
 | `lastName`  | string            | wymagane                       |
 | `email`     | string            | opcjonalne                     |
 
-Przechowywanie danych dowolne: lista w pamięci, EF Core InMemory albo SQLite.
-Pakiety EF Core 10 są już w cache NuGet.
+Przechowywanie danych dowolne: lista w pamięci, baza w pamięci albo SQLite.
 
 ## API (backend, port 5000)
 
@@ -26,13 +24,11 @@ Pakiety EF Core 10 są już w cache NuGet.
 | `DELETE` | `/api/people/{id}`  | `200`/`204`, potem `GET` zwraca `404`         |
 
 Walidacja: `POST` bez `firstName` lub `lastName` zwraca `400`.
-JSON w camelCase (domyślnie w ASP.NET).
+JSON w camelCase (`firstName`, `lastName`).
 
-## UI (Angular, port 4200)
+## UI (port 4200)
 
-Dev server ma proxy: wywołania `/api/...` z Angulara trafiają do backendu,
-więc wystarczy `HttpClient` i względne ścieżki (`/api/people`). Pamiętaj o
-`provideHttpClient()` w `app.config.ts`.
+Dev server ma proxy: wywołania `/api/...` trafiają do backendu, więc wystarczą względne ścieżki (`/api/people`).
 
 Sędzia szuka elementów po atrybucie `data-testid`:
 
@@ -49,33 +45,12 @@ Sędzia szuka elementów po atrybucie `data-testid`:
 Lista odświeża się po zapisie i usunięciu bez przeładowania strony.
 Okna `confirm()` są akceptowane automatycznie.
 
-### Przykład: czego dokładnie szuka sędzia
+### Czego dokładnie szuka sędzia
 
-```html
-<!-- formularz: jeden, poza listą -->
-<input data-testid="first-name" name="firstName" [(ngModel)]="form.firstName" />
-<input data-testid="last-name"  name="lastName"  [(ngModel)]="form.lastName" />
-<input data-testid="email"      name="email"     [(ngModel)]="form.email" />
-<button data-testid="save" (click)="save()">Zapisz</button>
+- Formularz jest jeden, poza listą.
+- `person-row` jest na **każdym** wierszu osoby, a `edit` i `delete` są **wewnątrz** wiersza tej osoby.
 
-<!-- lista: data-testid="person-row" na KAŻDYM wierszu, nie na tabeli -->
-<table>
-  @for (p of people(); track p.id) {
-    <tr data-testid="person-row">
-      <td>{{ p.firstName }}</td>
-      <td>{{ p.lastName }}</td>
-      <td>{{ p.email }}</td>
-      <td>
-        <!-- przyciski WEWNĄTRZ wiersza tej osoby -->
-        <button data-testid="edit" (click)="edit(p)">Edytuj</button>
-        <button data-testid="delete" (click)="remove(p)">Usuń</button>
-      </td>
-    </tr>
-  }
-</table>
-```
-
-Dla osoby Ada Lovelace w DOM-ie musi więc być taki wiersz:
+Dla osoby Ada Lovelace w DOM-ie musi więc być taki wiersz (struktura, nie kod do skopiowania):
 
 ```html
 <tr data-testid="person-row">… Ada … Lovelace … <button data-testid="edit"> … <button data-testid="delete"> …</tr>

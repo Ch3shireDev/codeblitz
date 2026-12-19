@@ -1,5 +1,11 @@
 export type Side = 'backend' | 'frontend';
 
+/** Stack id per side (stacks/<side>/<id>). Sessions without it were ASP.NET + Angular. */
+export interface StackChoice {
+  backend: string;
+  frontend: string;
+}
+
 /** One recorded thing that happened during a session. `t` is epoch ms. */
 export interface BlitzEvent {
   t: number;
@@ -39,6 +45,8 @@ export interface SessionRecord {
   status: SessionStatus;
   totalMs: number | null;
   splits: SplitResult[];
+  /** Missing in sessions from before exchangeable stacks: those are { backend: 'aspnet', frontend: 'angular' }. */
+  stack?: StackChoice;
   /** 'ai': a test run by an agent. Kept on disk (replayable by id) but left out of history, PBs and stats. */
   actor?: 'human' | 'ai';
   events: BlitzEvent[];

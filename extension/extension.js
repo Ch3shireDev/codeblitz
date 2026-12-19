@@ -9,7 +9,8 @@ const CONDUCTOR = (process.env.CODEBLITZ_CONDUCTOR || 'http://conductor:8080').r
 const LOG_FILE = process.env.CODEBLITZ_LOG || '';
 const LOG_TERMINAL = process.env.CODEBLITZ_LOG_TERMINAL || 'dev server';
 
-const IGNORED = /(^|\/)(node_modules|bin|obj|\.angular|dist|\.git|\.vscode-server)(\/|$)/;
+// Keep in sync with conductor/src/workspace.ts and .dockerignore. SQLite files are binary and change on every request.
+const IGNORED = /(^|\/)(node_modules|bin|obj|\.angular|dist|\.git|\.vscode-server|TestResults|StrykerOutput|target|__pycache__|\.venv|\.gradle|\.pytest_cache|\.ruff_cache)(\/|$)|\.(db|db-shm|db-wal|db-journal|sqlite|sqlite3)$/;
 const MAX_FILE = 512 * 1024;
 const KEYFRAME_EVERY = 40;
 

@@ -36,7 +36,7 @@ async function findByName(ctx: CheckContext, firstName: string): Promise<Person 
 async function openApp(ctx: CheckContext) {
   ctx.page.on('dialog', (d) => void d.accept());
   const res = await ctx.page.goto(ctx.app, { waitUntil: 'domcontentloaded' });
-  if (!res || res.status() >= 400) fail(`Aplikacja Angular nie odpowiada (${res?.status() ?? 'brak odpowiedzi'})`);
+  if (!res || res.status() >= 400) fail(`Frontend nie odpowiada (${res?.status() ?? 'brak odpowiedzi'})`);
 }
 
 async function waitFor(cond: () => Promise<boolean>, timeoutMs = 2500): Promise<void> {

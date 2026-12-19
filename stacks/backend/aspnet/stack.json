@@ -1,0 +1,59 @@
+{
+  "id": "aspnet",
+  "order": 1,
+  "label": "ASP.NET",
+  "language": "C#",
+  "devServer": "dotnet watch",
+  "run": {
+    "cmd": "dotnet watch run --non-interactive --project Api.csproj",
+    "ready": "Api.csproj"
+  },
+  "main": [
+    "Program.cs"
+  ],
+  "logs": {
+    "error": [
+      "/\\berror (CS|MSB|NU|ASP)\\d+/i",
+      "/Build FAILED/i",
+      "/build failed/i",
+      "^Unhandled exception\\.",
+      "dotnet watch ❌",
+      "/inotify/i",
+      "/address already in use/i"
+    ],
+    "ok": [
+      "/Now listening on/i",
+      "/Application started/i",
+      "/Hot reload (of changes )?succeeded/i",
+      "/Build succeeded/i",
+      "/changes applied/i"
+    ]
+  },
+  "hints": "**ASP.NET 10** (Minimal API albo kontrolery), `dotnet watch` na porcie 5000. Pakiety EF Core 10 (InMemory, Sqlite, Design) są w cache NuGet: `dotnet add package Microsoft.EntityFrameworkCore.Sqlite`. JSON domyślnie w camelCase.",
+  "variants": {
+    "invoices": {
+      "run": {
+        "cmd": "dotnet watch run --non-interactive --project src/Api/Api.csproj",
+        "ready": "src/Api/Api.csproj"
+      },
+      "tests": {
+        "build": "dotnet build Invoices.slnx -nologo -v q",
+        "serve": "dotnet-coverage collect -f cobertura -o {out}/coverage.cobertura.xml \"dotnet run --no-build --no-launch-profile --project src/Api/Api.csproj\"",
+        "coverage": {
+          "format": "cobertura",
+          "file": "{out}/coverage.cobertura.xml",
+          "exclude": "^tests/"
+        },
+        "test": "dotnet test tests/Api.Tests --no-build --nologo --logger \"trx;LogFileName=tests.trx\" --results-directory {out}",
+        "results": {
+          "format": "trx",
+          "file": "{out}/tests.trx"
+        },
+        "quick": "dotnet test tests/Api.Tests --no-build --nologo -v q"
+      },
+      "main": [
+        "src/Api/Program.cs"
+      ]
+    }
+  }
+}

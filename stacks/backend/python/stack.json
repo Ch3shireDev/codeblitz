@@ -1,0 +1,49 @@
+{
+  "id": "python",
+  "order": 2,
+  "label": "FastAPI",
+  "language": "Python",
+  "devServer": "uvicorn --reload",
+  "run": {
+    "cmd": "uvicorn main:app --reload --no-access-log --host 0.0.0.0 --port 5000",
+    "ready": "main.py"
+  },
+  "main": [
+    "main.py"
+  ],
+  "logs": {
+    "error": [
+      "/Error loading ASGI app/i",
+      "^\\S*(SyntaxError|IndentationError|ImportError|ModuleNotFoundError|NameError|AttributeError|TypeError): ",
+      "/Address already in use/i"
+    ],
+    "ok": [
+      "/Application startup complete/i",
+      "/Uvicorn running on/i"
+    ]
+  },
+  "hints": "**Python 3 + FastAPI**, `uvicorn --reload` na porcie 5000 (aplikacja `app` w `main.py`). Zainstalowane: `fastapi`, `uvicorn`, `sqlalchemy`, `sqlmodel`, `pydantic`; `sqlite3` jest w bibliotece standardowej. Sędzia wysyła i oczekuje pól JSON w camelCase (`firstName`): nazwij tak pola modeli albo użyj aliasów (`alias_generator=to_camel`, `populate_by_name=True`, odpowiedź `by_alias`).",
+  "variants": {
+    "invoices": {
+      "main": [
+        "main.py",
+        "tests/conftest.py"
+      ],
+      "tests": {
+        "serve": "printf '[run]\\nsigterm = true\\n' > {out}/.coveragerc && coverage run --rcfile={out}/.coveragerc --data-file={out}/.coverage --source=. --omit='tests/*' -m uvicorn main:app --no-access-log --host 127.0.0.1 --port {port}",
+        "coverageReport": "coverage xml --data-file={out}/.coverage -o {out}/coverage.xml",
+        "coverage": {
+          "format": "cobertura",
+          "file": "{out}/coverage.xml",
+          "exclude": "^tests/"
+        },
+        "test": "python3 -m pytest -q -p no:cacheprovider --junitxml={out}/junit.xml tests",
+        "results": {
+          "format": "junit",
+          "file": "{out}/junit.xml"
+        },
+        "quick": "python3 -m pytest -q -x -p no:cacheprovider tests"
+      }
+    }
+  }
+}

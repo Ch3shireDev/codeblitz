@@ -1,0 +1,52 @@
+{
+  "id": "java",
+  "order": 4,
+  "label": "Spring Boot",
+  "language": "Java",
+  "devServer": "spring-boot:run + DevTools",
+  "run": {
+    "cmd": "cb-watch --ext java,properties --restart-ext xml --on-change 'mvn -q -o compile' -- mvn -q -o spring-boot:run",
+    "ready": "pom.xml"
+  },
+  "main": [
+    "src/main/java/codeblitz/Application.java"
+  ],
+  "logs": {
+    "error": [
+      "/COMPILATION ERROR/",
+      "^\\[ERROR\\] \\S+\\.java",
+      "/\\[cb-watch\\] compile failed/",
+      "/APPLICATION FAILED TO START/",
+      "/\\[cb-watch\\] process exited with code [1-9]/",
+      "/BUILD FAILURE/"
+    ],
+    "ok": [
+      "/Started \\w+ in [\\d.]+ seconds/",
+      "/\\[cb-watch\\] compiled ok/"
+    ]
+  },
+  "hints": "**Java 21 + Spring Boot 4**, Maven, port 5000. Po zapisie `cb-watch` robi `mvn compile`, a DevTools restartuje aplikację w około sekundę. Zmiana `pom.xml` restartuje całość. Maven działa offline (`-o`); w lokalnym repozytorium są już: `spring-boot-starter-web`, `-jdbc`, `-data-jpa`, `-validation`, `org.xerial:sqlite-jdbc` i `hibernate-community-dialects` (dialekt SQLite dla JPA). Jackson domyślnie pisze camelCase.",
+  "variants": {
+    "invoices": {
+      "main": [
+        "src/main/java/codeblitz/Application.java",
+        "src/test/java/codeblitz/Api.java"
+      ],
+      "tests": {
+        "build": "mvn -q -o -B package -DskipTests",
+        "serve": "java -javaagent:/opt/jacoco/jacocoagent.jar=destfile={out}/jacoco.exec -jar target/app.jar --server.port={port} --server.address=127.0.0.1",
+        "coverageReport": "java -jar /opt/jacoco/jacococli.jar report {out}/jacoco.exec --classfiles target/classes --sourcefiles src/main/java --xml {out}/jacoco.xml",
+        "coverage": {
+          "format": "jacoco",
+          "file": "{out}/jacoco.xml"
+        },
+        "test": "rm -rf target/surefire-reports && mvn -q -o -B surefire:test",
+        "results": {
+          "format": "junit",
+          "file": "target/surefire-reports/TEST-*.xml"
+        },
+        "quick": "mvn -q -o -B surefire:test -DdisableXmlReport=true -Dsurefire.useFile=false"
+      }
+    }
+  }
+}

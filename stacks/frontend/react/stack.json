@@ -1,0 +1,33 @@
+{
+  "id": "react",
+  "order": 2,
+  "label": "React",
+  "language": "TypeScript",
+  "devServer": "vite",
+  "run": {
+    "cmd": "vite --host 0.0.0.0 --port 4200 --strictPort",
+    "ready": "vite.config.ts"
+  },
+  "main": [
+    "src/App.tsx",
+    "src/main.tsx"
+  ],
+  "logs": {
+    "error": [
+      "/Internal server error/i",
+      "/Pre-transform error/i",
+      "/Failed to resolve import/i",
+      "/Transform failed/i",
+      "/\\[plugin:vite[^\\]]*\\]/",
+      "/error when starting dev server/i",
+      "/Port \\d+ is already in use/i"
+    ],
+    "ok": [
+      "/VITE v[\\d.]+\\s+ready/",
+      "/hmr update/i",
+      "/page reload/i",
+      "/Local:\\s+http/i"
+    ]
+  },
+  "hints": "**React 19 + Vite**, TypeScript, `vite` na porcie 4200. `main.tsx` ma już `BrowserRouter` z `react-router` (v7). Vite ma proxy: `/api/...` trafia do backendu, więc wystarczy `fetch('/api/...')`. Vite nie sprawdza typów: błędy TypeScriptu widać w VS Code, a podgląd psuje dopiero błąd składni. W `node_modules` jest też `bootstrap@5`."
+}

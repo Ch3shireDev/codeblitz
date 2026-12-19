@@ -6,6 +6,8 @@ import { analyze, type Analysis } from './analysis';
 import { CodeView } from './CodeView';
 import { ReplayEngine } from './engine';
 import { Timeline } from './Timeline';
+import { stackLabel, stackOf } from '../stacks';
+import { useStacks } from '../useStacks';
 
 const SPEEDS = [1, 2, 4, 8, 16, 32];
 
@@ -79,6 +81,7 @@ function Player({ rec, others }: { rec: SessionRecord; others: SessionSummary[] 
   const [speed, setSpeed] = useState(4);
   const [skipIdle, setSkipIdle] = useState(true);
   const [tab, setTab] = useState<'analysis' | 'events' | 'logs'>('analysis');
+  const stacks = useStacks();
   const posRef = useRef(0);
   posRef.current = pos;
 
@@ -133,6 +136,7 @@ function Player({ rec, others }: { rec: SessionRecord; others: SessionSummary[] 
     <div className="replay">
       <div className="bar">
         <b>{rec.taskTitle}</b>
+        <span className="muted">{stackLabel(stacks, stackOf(rec))}</span>
         <span className="muted">{fmtDate(rec.startedAt)}</span>
         <span className={`result-chip ${rec.status}`}>{rec.status === 'solved' ? fmtTime(rec.totalMs) : rec.status === 'dnf' ? 'DNF' : 'w toku'}</span>
         {frame.desync > 0 && <span className="muted" title="Część edycji nie zgadzała się z oczekiwaną długością pliku">⚠ desync {frame.desync}</span>}

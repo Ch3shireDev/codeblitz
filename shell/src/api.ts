@@ -1,4 +1,4 @@
-import type { ArenaState, Config, SessionRecord, SessionSummary, SnippetInfo, TaskInfo } from './types';
+import type { ArenaState, Config, SessionRecord, SessionSummary, SnippetInfo, StackChoice, StackInfo, TaskInfo } from './types';
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
@@ -16,7 +16,12 @@ export const api = {
   tasks: () => req<TaskInfo[]>('GET', 'api/tasks'),
   snippets: () => req<SnippetInfo[]>('GET', 'api/snippets'),
   state: () => req<ArenaState>('GET', 'api/state'),
-  prepare: (taskId: string) => req('POST', 'api/session/prepare', { taskId }),
+  stacks: () => req<StackInfo[]>('GET', 'api/stacks'),
+  /** Main files of the templates a scramble would give (task picker preview). */
+  preview: (taskId: string, stack: StackChoice) =>
+    req<Record<'backend' | 'frontend', { path: string; content: string }[]>>('GET',
+      `api/preview?taskId=${encodeURIComponent(taskId)}&backend=${encodeURIComponent(stack.backend)}&frontend=${encodeURIComponent(stack.frontend)}`),
+  prepare: (taskId: string, stack?: StackChoice) => req('POST', 'api/session/prepare', { taskId, stack }),
   inspect: () => req('POST', 'api/session/inspect', {}),
   go: () => req('POST', 'api/session/go', {}),
   finish: () => req('POST', 'api/session/finish', {}),

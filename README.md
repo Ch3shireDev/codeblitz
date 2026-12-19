@@ -43,6 +43,40 @@ Potem otwórz **http://localhost:8080**. Pierwszy build obrazów trwa kilka minu
 Logi `dotnet watch` / `ng serve` są w terminalu otwieranym automatycznie w każdym VS Code.
 Pliki zapisują się same (autosave 400 ms).
 
+## Stosy
+
+Obok zadania wybierasz stos każdej strony. Sędzia sprawdza tylko zachowanie (HTTP, UI, plik SQLite),
+więc zadania są te same, a rekordy i Historia liczą się osobno dla każdej pary stosów.
+
+| strona | stos | dev server |
+|---|---|---|
+| backend | ASP.NET 10 (C#) | `dotnet watch` |
+| backend | FastAPI (Python 3) | `uvicorn --reload` |
+| backend | Go 1.27 (`net/http`) | `go run` + `cb-watch` |
+| backend | Spring Boot 4 (Java 21, Maven) | `spring-boot:run` + DevTools |
+| backend | Express 5 (Node 24, TypeScript) | `node` + `cb-watch` |
+| frontend | Angular 22 | `ng serve` |
+| frontend | React 19 + Vite (TypeScript) | `vite` |
+
+Nowy stos: katalog `stacks/<backend|frontend>/<nazwa>/` ze `stack.json` (polecenie startu, wzorce logów, podpowiedzi)
+i szablonami w `templates/`, plus narzędzia w obrazie `workspaces/<strona>.Dockerfile`. Zadanie 3 (testy) działa
+na wszystkich backendach.
+
+## Zadania
+
+| nr | zadanie | co ćwiczy |
+|---|---|---|
+| 1 | Lista osób (CRUD) | podstawowy CRUD: Minimal API + formularz i tabela w Angularze; dane dowolnie |
+| 2 | Lista zadań (TODO) w SQLite | dane w pliku SQLite, checkbox zapisujący stan, licznik, operacja na wielu rekordach |
+| 3 | Faktury z pozycjami | relacja rodzic–dziecko w SQLite, router, Bootstrap 5, testy czarnej skrzynki z pokryciem ≥ 80%, które wykrywają ≥ 70% zepsutych wersji API |
+
+Plan kolejnych zadań (4–13) i pomysły na dalej (14–28): [docs/challenges.md](docs/challenges.md).
+
+Sędzia sprawdza „dane w SQLite”, otwierając pliki bazy z katalogu backendu i szukając w nich danych testowych.
+Etap testów w zadaniu 3 uruchamia się sam po 3 s bez zmian w backendzie. Testy piszesz w języku backendu, ale wołają
+API przez HTTP (`API_URL`): sędzia puszcza je na Twoje API z pomiarem pokrycia, na swoje wzorcowe API i na 19 jego
+zepsutych wersji, z których testy muszą wykryć co najmniej 70%. Coverage Gutters pokazuje pokrycie z ostatniego przebiegu.
+
 ## Snippety
 
 W obu VS Code działają snippety z katalogu [`snippets/`](snippets/) (prefiks `cb`). Wpisz prefiks i wybierz
@@ -104,7 +138,7 @@ conductor/   Node 24 (TypeScript bez builda): sesje, sędzia (Playwright), zapis
 shell/       React + Vite: arena, historia, replay (Monaco)
 extension/   rozszerzenie VS Code nagrywające edycje
 workspaces/  obrazy code-server + .NET 10 SDK / + Node 24 i Angular 22
-templates/   stan początkowy projektów (scramble)
+stacks/      wymienne stosy: stack.json + szablony (stan po scramble) dla każdego backendu i frontendu
 tasks/       zadania: task.json, spec.md, checks.ts (splity sędziego)
 snippets/    snippety VS Code montowane do obu edytorów
 attempts/    raporty z analiz prób (markdown + YAML)
@@ -113,10 +147,14 @@ scripts/     verify-replay.sh: czy replay odtwarza stan z dysku
 
 ### Nowe zadanie
 
-Skopiuj `tasks/people-crud`, zmień `task.json`, `spec.md` i `checks.ts`.
+Skopiuj `tasks/people-crud` (albo `tasks/todo`, gdy dane mają być w SQLite), zmień `task.json`, `spec.md` i `checks.ts`.
+Pomocniki sędziego (statusy HTTP, czekanie na DOM, odczyt bazy SQLite, Bootstrap, etap testów xUnit) są w `tasks/_lib/`.
+W `task.json`: `order` (kolejność w arenie), opcjonalnie `run` (inne polecenie startu dev servera, np. dla solucji
+z wieloma projektami) i `tests` (próg pokrycia, wynik mutacji, minimalna liczba testów; patrz `tasks/invoices`).
 Każdy split to `{ id, name, kind: 'api' | 'ui', run(ctx) }`. `ctx.http` wysyła żądania do API,
 `ctx.page` to strona Playwright. Wyjątek oznacza niezaliczony test, a jego treść pokazuje się w zakładce Sędzia.
-Inny szablon startowy: dodaj katalog w `templates/` i wskaż go w `task.json` (`templates.backend` / `templates.frontend`).
+Inny szablon startowy: dodaj wariant w `stacks/<side>/<stos>/templates/<wariant>/` i wskaż jego nazwę w `task.json`
+(`templates.backend` / `templates.frontend`). Rzeczy zależne od stosu (paczki, układ projektu) dopisz w `tasks/<id>/notes/<stos>.md`.
 
 ### Praca nad samym CodeBlitz
 
@@ -128,7 +166,6 @@ Po zmianach w `conductor/`, `tasks/` lub `shell/` przebuduj conductora: `docker 
 
 ## Pomysły na dalej
 
-- inne stacki (Node + React): nowy obraz w `workspaces/` i szablony w `templates/`,
 - zadania z gotowym szkieletem („relacja 1:N”, „paginacja + filtr”, „formularz z walidacją”),
 - generowanie wariantów zadania (inna encja i pola), żeby nie ćwiczyć na pamięć,
 - porównanie dwóch replayów obok siebie (ghost run).

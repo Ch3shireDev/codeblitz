@@ -1,0 +1,8 @@
+# Already installed in the image (no pip install needed during an attempt).
+fastapi
+uvicorn[standard]
+sqlalchemy
+sqlmodel
+pytest
+httpx
+coverage

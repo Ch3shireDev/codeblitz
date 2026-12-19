@@ -1,0 +1,50 @@
+{
+  "id": "node",
+  "order": 5,
+  "label": "Express",
+  "language": "TypeScript",
+  "devServer": "node (cb-watch)",
+  "run": {
+    "cmd": "cb-watch --ext ts,js,json -- node src/main.ts",
+    "ready": "src/main.ts"
+  },
+  "main": [
+    "src/main.ts"
+  ],
+  "logs": {
+    "error": [
+      "^SyntaxError",
+      "/^Node\\.js v\\d+/",
+      "/\\[cb-watch\\] process exited with code [1-9]/",
+      "/ERR_MODULE_NOT_FOUND|ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX|ERR_INVALID_TYPESCRIPT_SYNTAX/",
+      "/EADDRINUSE/"
+    ],
+    "ok": [
+      "/listening on/i"
+    ]
+  },
+  "hints": "**Node 24 + Express 5** w TypeScripcie, port 5000. Node uruchamia `.ts` bezpośrednio, usuwając typy: bez `enum`, `namespace` i parameter properties, importy lokalne z rozszerzeniem `.ts`, typy przez `import type`. Po zapisie `cb-watch` restartuje proces. SQLite: wbudowany moduł `node:sqlite` (`DatabaseSync`), bez instalowania pakietów.",
+  "variants": {
+    "invoices": {
+      "main": [
+        "src/main.ts",
+        "test/api.ts"
+      ],
+      "tests": {
+        "serve": "NODE_V8_COVERAGE={out}/v8 node src/main.ts",
+        "coverageReport": "c8 report --temp-directory {out}/v8 --reporter=cobertura --reports-dir {out} --src src --include 'src/**'",
+        "coverage": {
+          "format": "cobertura",
+          "file": "{out}/cobertura-coverage.xml",
+          "exclude": "^test/"
+        },
+        "test": "node --test --test-reporter=junit --test-reporter-destination={out}/junit.xml 'test/**/*.test.ts'",
+        "results": {
+          "format": "junit",
+          "file": "{out}/junit.xml"
+        },
+        "quick": "node --test --test-reporter=dot 'test/**/*.test.ts'"
+      }
+    }
+  }
+}

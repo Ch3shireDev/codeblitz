@@ -3,6 +3,7 @@ import path from 'node:path';
 import { existsSync } from 'node:fs';
 import { Arena } from './arena.ts';
 import { loadTasks } from './tasks.ts';
+import { loadStacks } from './stacks.ts';
 import { loadSnippets } from './snippets.ts';
 import type { BlitzEvent } from './types.ts';
 
@@ -14,11 +15,11 @@ const PORT = Number(env('PORT', '8080'));
 process.on('unhandledRejection', (e) => console.error('unhandled rejection', e));
 
 const tasks = await loadTasks(env('TASKS_DIR', path.resolve(ROOT, '../tasks')));
+const stacks = await loadStacks(env('STACKS_DIR', path.resolve(ROOT, '../stacks')));
 const arena = new Arena(
   {
     paths: {
       workspaces: env('WORKSPACES_DIR', '/ws'),
-      templates: env('TEMPLATES_DIR', path.resolve(ROOT, '../templates')),
       runtime: env('RUNTIME_DIR', '/runtime'),
     },
     dataDir: env('DATA_DIR', path.resolve(ROOT, '../data')),
@@ -27,6 +28,7 @@ const arena = new Arena(
     ide: { backend: env('IDE_BACKEND_URL', 'http://backend:8080'), frontend: env('IDE_FRONTEND_URL', 'http://frontend:8080') },
   },
   tasks,
+  stacks,
 );
 arena.start();
 
@@ -54,6 +56,11 @@ app.get('/api/config', wrap(() => ({
   },
 })));
 app.get('/api/tasks', wrap(() => arena.taskList()));
+app.get('/api/stacks', wrap(() => arena.stackList()));
+app.get('/api/preview', wrap((req) => arena.preview(String(req.query.taskId ?? ''), {
+  ...(req.query.backend ? { backend: String(req.query.backend) } : {}),
+  ...(req.query.frontend ? { frontend: String(req.query.frontend) } : {}),
+})));
 app.get('/api/snippets', wrap(() => loadSnippets(env('SNIPPETS_DIR', path.resolve(ROOT, '../snippets')))));
 app.get('/api/state', wrap(() => arena.getState()));
 
@@ -69,9 +76,21 @@ app.get('/api/stream', (req, res) => {
   });
 });
 
+// Spec mutants for the test stage: the participant's tests call API_URL=http://conductor:8080/mutants/<task>/<run>~<id>.
+// Outside /api/ on purpose: the shell's catch-all and the arena API stay apart.
+app.all(/^\/mutants\/([^/]+)\/([^/]+)(\/.*)?$/, (req, res) => {
+  const [, taskId, key, rest] = /^\/mutants\/([^/]+)\/([^/]+)(\/.*)?$/.exec(req.path)!;
+  const out = arena.mutantRequest(taskId, key, req.method, rest ?? '/', req.body);
+  if (out.json === undefined) res.status(out.status).end();
+  else res.status(out.status).json(out.json);
+});
+
 app.post('/api/session/prepare', wrap(async (req) => {
   const taskId = String(req.body?.taskId ?? '');
-  void arena.prepare(taskId).catch((e) => console.error('prepare failed', e));
+  const stack = req.body?.stack && typeof req.body.stack === 'object' ? req.body.stack : {};
+  // Validated before answering: an unsupported task + stack pair is an error the arena shows, not a silent no-op.
+  arena.checkPrepare(taskId, stack);
+  void arena.prepare(taskId, stack).catch((e) => console.error('prepare failed', e));
   return { ok: true };
 }));
 app.post('/api/session/inspect', wrap(() => arena.inspect()));

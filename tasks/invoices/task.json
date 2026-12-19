@@ -1,0 +1,17 @@
+{
+  "id": "invoices",
+  "order": 3,
+  "title": "Faktury z pozycjami: SQLite, Bootstrap, testy",
+  "summary": "Relacja rodzic–dziecko w SQLite, frontend z routerem i Bootstrapem 5, testy HTTP z pokryciem, które muszą wykryć zepsute wersje API.",
+  "difficulty": "średnie",
+  "inspectionSeconds": 40,
+  "templates": {
+    "backend": "invoices",
+    "frontend": "default"
+  },
+  "tests": {
+    "coverage": 80,
+    "mutation": 70,
+    "minTests": 8
+  }
+}
